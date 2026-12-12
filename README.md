@@ -1,4 +1,8 @@
-# Saci PostgreSQL
+<p align="center">
+  <img src="src-tauri/icons/icon.png" width="112" height="112" alt="">
+</p>
+
+<h1 align="center">Saci PostgreSQL</h1>
 
 **English** · [Português (Brasil)](README.pt-BR.md)
 
@@ -11,6 +15,21 @@ English is the default language. Choose **Português** or **English** next to th
 Download the **setup.exe** installer from the [latest release](https://github.com/leandrolsouza/saci-postgresql/releases/latest). Windows may display an unknown publisher warning because the installer lacks an Authenticode certificate. Saci checks GitHub for updates before restoring tabs. Choose **Install** to download, verify the Tauri signature and close Saci for installation, or **Later** to continue. Offline startup is supported.
 
 See the [release guide](RELEASING.md) for versioning and signing.
+
+## Screenshots
+
+**SQL editor and results** · This query shows paid orders and revenue by city for a fictional bookstore.
+
+![Table explorer, SQL query and results grid in the light theme](docs/screenshots/editor-en.png)
+
+<details>
+<summary>Compare scripts in the dark theme</summary>
+
+The highlighted lines show a new minimum order value filter and a change from 10 to 20 orders.
+
+![Two queries side by side with added and removed lines highlighted](docs/screenshots/compare-en.png)
+
+</details>
 
 ## Run in development
 

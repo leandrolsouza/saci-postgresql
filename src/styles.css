@@ -128,12 +128,7 @@ svg { flex: none; }
 .brand-icon {
   width: 26px;
   height: 26px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--selected-line);
-  border-radius: var(--radius-control);
-  background: var(--selected);
-  color: var(--accent);
+  pointer-events: none;
 }
 .brand strong { font-size: 16px; letter-spacing: -.035em; }
 .brand small { color: var(--muted); font-size: 12px; border-left: 1px solid var(--line); padding-left: 8px; }

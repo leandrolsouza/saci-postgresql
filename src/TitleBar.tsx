@@ -1,6 +1,7 @@
 import { t } from "./i18n";
 import type { Window as DesktopWindow } from "@tauri-apps/api/window";
-import { Copy, Database, Minus, Square, X } from "lucide-react";
+import { Copy, Minus, Square, X } from "lucide-react";
+import appIcon from "../src-tauri/icons/icon.png";
 import { useEffect, useState, type ReactNode } from "react";
 
 function reportWindowError(error: unknown) {
@@ -37,7 +38,7 @@ export function TitleBar({ desktopWindow, sidebarAction, children }: {
       <div className="topbar-start">
         {sidebarAction}
         <div className="brand">
-          <span className="brand-icon"><Database size={16} aria-hidden="true" /></span>
+          <img className="brand-icon" src={appIcon} alt="" draggable={false} />
           <span><strong>Saci</strong><small>PostgreSQL</small></span>
         </div>
       </div>

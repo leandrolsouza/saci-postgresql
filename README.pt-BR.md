@@ -1,4 +1,8 @@
-# Saci PostgreSQL
+<p align="center">
+  <img src="src-tauri/icons/icon.png" width="112" height="112" alt="">
+</p>
+
+<h1 align="center">Saci PostgreSQL</h1>
 
 [English](README.md) · **Português (Brasil)**
 
@@ -11,6 +15,21 @@ O Saci abre em inglês por padrão. Na barra superior, ao lado do botão de tema
 Baixe o instalador **setup.exe** da [última versão](https://github.com/leandrolsouza/saci-postgresql/releases/latest). O Windows pode avisar que o fornecedor é desconhecido porque o instalador não possui certificado Authenticode. O Saci busca atualizações no GitHub antes de restaurar as abas. Escolha **Instalar** para baixar, verificar a assinatura do Tauri e fechar o Saci para a instalação ou **Mais tarde** para continuar. O aplicativo também abre sem internet.
 
 Consulte o [guia de publicação](RELEASING.md) para versionamento e assinatura.
+
+## Capturas de tela
+
+**Editor SQL e resultados** · A consulta mostra os pedidos pagos e a receita por cidade em uma livraria fictícia.
+
+![Explorador de tabelas, consulta SQL e grade de resultados no tema claro](docs/screenshots/editor-pt-BR.png)
+
+<details>
+<summary>Comparar scripts no tema escuro</summary>
+
+O destaque mostra a inclusão de um filtro por valor mínimo e a mudança do limite de 10 para 20 pedidos.
+
+![Duas consultas lado a lado com as linhas adicionadas e removidas em destaque](docs/screenshots/compare-pt-BR.png)
+
+</details>
 
 ## Executar em desenvolvimento
 
