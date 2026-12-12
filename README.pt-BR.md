@@ -1,0 +1,142 @@
+# Saci PostgreSQL
+
+[English](README.md) · **Português (Brasil)**
+
+Protótipo de um cliente PostgreSQL desktop com Tauri 2, React, CodeMirror e `tokio-postgres`.
+
+O Saci abre em inglês por padrão. Na barra superior, ao lado do botão de tema, selecione **Português** ou **English**. A mudança é imediata e o Saci salva a preferência localmente. O SQL já aberto, os dados e as mensagens enviadas pelo PostgreSQL permanecem como vieram da origem.
+
+## Windows x64
+
+Baixe o instalador **setup.exe** da [última versão](https://github.com/leandrolsouza/saci-postgresql/releases/latest). O Windows pode avisar que o fornecedor é desconhecido porque o instalador não possui certificado Authenticode. O Saci busca atualizações no GitHub antes de restaurar as abas. Escolha **Instalar** para baixar, verificar a assinatura do Tauri e fechar o Saci para a instalação ou **Mais tarde** para continuar. O aplicativo também abre sem internet.
+
+Consulte o [guia de publicação](RELEASING.md) para versionamento e assinatura.
+
+## Executar em desenvolvimento
+
+Instale Node.js e Rust estável (1.89 ou superior para o bloqueio do arquivo de perfis). No Windows, instale também o Microsoft C++ Build Tools com a carga de trabalho de desenvolvimento para desktop com C++ e o WebView2. Em outras plataformas, consulte os [pré-requisitos do Tauri](https://v2.tauri.app/start/prerequisites/).
+
+```powershell
+npm ci
+npm run tauri dev
+```
+
+1. Na barra superior, abra **Gerenciar conexões** e selecione **Nova conexão**. Informe servidor, porta, banco, usuário e senha e confirme em **Conectar**. O TLS usa o repositório de certificados confiáveis do sistema e verifica o nome do servidor. Se estiver usando uma instância local configurada sem TLS, desmarque **Exigir TLS**.
+2. Edite o SQL de exemplo e clique em **Executar** ou pressione **Ctrl+Enter** (**⌘+Enter** no macOS). O Saci executa a seleção ou, com o cursor sem seleção, a instrução atual. Para executar todo o editor, abra a seta ao lado de **Executar** e escolha **Executar script**, ou pressione **Ctrl+Shift+Enter** (**⌘+Shift+Enter** no macOS).
+3. Leia o resultado na grade. Quando a execução retorna várias saídas, use as abas **Resultado 1**, **Resultado 2** e seguintes no painel **Resultados**. As abas que não couberem ficam em **Mais**. Use as setas esquerda e direita com uma aba de resultado em foco para alternar entre as saídas.
+
+Use o botão de lua ou sol na barra superior para alternar entre os temas claro e escuro. O Saci restaura o último tema escolhido ao reabrir.
+
+## Conexões e perfis
+
+Para reutilizar uma conexão, preencha o formulário em **Nova conexão**, clique em **Salvar como perfil** e dê um nome. Use **Testar conexão** para validar os dados atuais, inclusive durante a edição de um perfil. Depois, escolha **Salvar e conectar** para salvar o perfil e selecioná-lo no editor, ou **Salvar perfil** para apenas guardar os dados. Se o banco estiver indisponível após salvar, o perfil continua disponível para tentar conectar novamente. O topo da tela **Conexões** identifica o banco ativo, e a lista **Perfis salvos** mostra quais perfis estão conectados.
+
+O arquivo local `connection-profiles.json` guarda os dados da conexão. O Saci guarda as senhas no Gerenciador de Credenciais do Windows, no Acesso às Chaves do macOS ou em um serviço compatível com Secret Service no Linux. No Linux, o serviço precisa estar disponível na sessão de desktop. A compilação do backend usa a biblioteca de desenvolvimento do D-Bus.
+
+## Explorador e editor SQL
+
+O **Explorador** na lateral mostra os bancos conectados e destaca o banco selecionado. Clique no nome de um banco para selecioná-lo ou use o seletor **Conexão da aba** na barra superior. Recolha ou expanda a árvore pela seta ao lado do nome. Expanda um schema para ver tabelas e views, incluindo views materializadas, e expanda um objeto para ver os nomes e tipos de suas colunas. Após criar ou alterar objetos, use **Atualizar explorador** no menu da conexão. O catálogo usa uma sessão separada e mostra objetos após o commit. Tabelas temporárias continuam disponíveis pelo editor na sessão em que foram criadas.
+
+Dê um duplo clique em uma tabela ou view no **Explorador** para abrir seus dados em uma aba da conexão de origem. Pelo teclado, use **Enter** para abrir os dados ou **Espaço** para expandir as colunas. Use **Página anterior**, **Próxima página** e **Linhas por página** para navegar. O cabeçalho de cada coluna oferece ordenação e filtro. Para buscar pelo valor exibido, abra a célula e escolha **Filtrar por este valor**. Os filtros ativos se combinam e são aplicados no PostgreSQL antes da paginação. Clique em um filtro ativo para removê-lo. O workspace restaura a origem das abas de dados. Página, filtros e ordenação valem durante a sessão do aplicativo.
+
+O editor sugere schemas, tabelas, views e colunas enquanto você digita. Use **Ctrl+Espaço** para abrir a lista e **Tab** ou **Enter** para inserir a opção selecionada. As sugestões incluem colunas de tabelas e views referenciadas na instrução, inclusive após um alias. O editor insere aspas quando o nome exige. **Atualizar explorador** também recarrega o autocomplete. A busca de nomes sem schema segue o `search_path` inicial da conexão.
+
+Use o ícone **Detalhes** ao lado de uma tabela ou view no **Explorador** para consultar suas colunas, chaves, restrições, índices e DDL estrutural. A lupa **Buscar objetos** procura tabelas e views pelo nome nas conexões abertas. No editor, **Ctrl+K** (**⌘+K** no macOS) busca na conexão da aba e **Ctrl+B** (**⌘+B**) abre a definição de uma referência que o catálogo identifica sob o cursor. Ao digitar `JOIN ` ou `ON `, o autocomplete pode sugerir relacionamentos pelas chaves estrangeiras declaradas, inclusive com aliases e chaves compostas.
+
+## Produtividade
+
+Abra a **Paleta de comandos** pelo botão **SQL**, pelo ícone na barra superior ou com `Ctrl+Shift+P`. Pesquise um comando, navegue com as setas e pressione Enter. No macOS, use ⌘ no lugar de Ctrl.
+
+| Atalho | Ação |
+| --- | --- |
+| `Shift+Alt+F` | Formatar a seleção ou todo o documento |
+| `Ctrl+F` | Localizar e substituir |
+| `Ctrl+O` / `Ctrl+S` | Abrir ou salvar como arquivo SQL em UTF-8 |
+| `Ctrl+Shift+L` | Abrir a biblioteca de consultas |
+| `Ctrl+Shift+H` | Consultar o histórico |
+| `Ctrl+Shift+A` | Pesquisar abas |
+| `Ctrl+Shift+T` | Reabrir uma aba fechada nesta sessão |
+
+**Preferências de formatação** permite configurar a indentação, o estilo e as palavras-chave. **Validar SQL** analisa a seleção ou o documento localmente, sem executar. A análise local pode divergir do servidor e não verifica a existência de objetos. **Comparar scripts** aceita duas abas ou texto colado. Quando o servidor informa a posição do erro, o editor destaca o ponto no documento original. Copie a mensagem completa pelo botão ao lado do erro. Em conexões abertas, passe o mouse sobre uma função do PostgreSQL para ver assinaturas e descrições disponíveis no catálogo.
+
+Use **Salvar consulta** para organizar SQL por pasta, descrição, etiquetas e conexão opcional. Marque **Trecho de código** para sugerir o nome no autocomplete. A biblioteca fica no espaço de trabalho e acompanha sua criptografia. Salvar explicitamente um SQL privado na biblioteca ou em arquivo cria uma cópia persistente. A prévia no navegador mantém a biblioteca apenas até recarregar.
+
+No histórico, combine texto, conexão, período, status e duração. A opção de agrupar considera o mesmo SQL, conexão e modo, mostrando a execução mais recente ou a mais lenta conforme a ordenação. **Favorito** abre a ficha da biblioteca. A limpeza continua abrangendo toda a conexão escolhida ou todo o histórico, independentemente da busca.
+
+Renomeie abas com duplo clique e arraste para reordenar dentro do grupo de abas fixadas ou comuns. Clique com o botão direito para acessar a paleta. O fechamento em lote preserva abas fixadas e verifica as pendências antes de fechar. A reabertura guarda até 20 abas comuns na memória, sem restaurar resultados, transações ou abas privadas.
+
+O explorador dá acesso a perfis recentes e favoritos. **Importar perfis** abre um JSON do Saci, como `connection-profiles.json`. Escolha um perfil, revise o destino e informe a senha se necessário. O Saci ignora credenciais do arquivo e cria um perfil novo ao salvar. A barra inferior mostra versão, schema e codificação da conexão na abertura, cursor, resultado e pendências. O indicador de desconexão acompanha a sessão SQL ativa.
+
+## Abas, sessões e transações
+
+O seletor **Conexão da aba** altera apenas a consulta ativa. O **+** abre uma consulta com a mesma conexão da aba atual. No Explorador, use **Nova consulta** no menu de uma conexão para abrir outra aba ligada a ela. Escolha um item em **Perfis salvos** no seletor superior para conectar diretamente ou use **Nova conexão** para abrir o formulário. O botão **Executar** mostra o banco e o perfil da aba. Em **Editar perfil**, escolha uma cor opcional para identificar o ambiente na aba e junto a **Executar**. Os painéis **Resultados** e **Plano de execução** mostram o banco de origem da última execução, inclusive após trocar a conexão da aba.
+
+Cada aba mantém seu SQL, seu último resultado e a instrução selecionada na grade. Cada combinação de aba e conexão tem sua própria sessão PostgreSQL. Ao voltar a uma conexão, a aba retoma a sessão anterior com suas tabelas temporárias e transações. O Saci avisa se identificar uma transação em aberto na conexão anterior da aba. Use **Desconectar** no menu do banco para encerrar suas sessões. As abas mantêm a conexão selecionada e podem voltar a executar ao restabelecê-la. Fechar uma aba encerra as sessões daquela aba.
+
+A barra das abas mostra o estado da transação da consulta ativa. Use **Commit** ou **Rollback** para concluir uma transação na sessão dessa aba. Quando o PostgreSQL informa que a transação está abortada, use **Rollback** para voltar a consultar. Os controles preservam a grade e o plano já exibidos. Se o servidor impedir a leitura do estado, a barra indica que ele está indisponível.
+
+## Histórico e organização dos painéis
+
+O botão **Histórico de consultas**, na barra superior, mostra o SQL enviado, a conexão, o horário, a duração e o status. Escolha uma entrada e use **Abrir em nova consulta** para recuperar o texto. **Limpar histórico** vale para a conexão selecionada ou para todas, conforme o filtro. A retenção padrão é de 30 dias. Ajuste o período no painel ou use 0 para desativar e limpar o histórico. O arquivo local `query-history.json` guarda até 2.000 entradas recentes e 16 MiB de texto SQL, inclusive valores literais.
+
+Use o botão do **Explorador** na barra superior para recolher ou abrir a lateral. Arraste a divisória vertical ou use as setas esquerda e direita com ela em foco para ajustar a largura. Dê um duplo clique na divisória ou pressione **Enter** com ela em foco para restaurar a largura padrão. O Saci restaura a largura e o último estado da lateral ao reabrir. O editor começa com 40% da altura disponível, e os resultados ficam com 60%. Arraste a divisória horizontal ou use as setas quando ela estiver em foco. Um duplo clique ou **Enter** com a divisória em foco restaura a divisão 40/60. Use **Expandir editor** ou **Expandir resultados** para ocupar toda a área da consulta. **Voltar à divisão** recupera a proporção da aba. Ao reabrir, o Saci recupera a proporção e o modo de exibição de cada aba.
+
+## Cancelamento e planos de execução
+
+Durante uma execução, clique em **Cancelar** na aba da consulta. O PostgreSQL interrompe a execução nessa sessão. Se a consulta terminar antes de o pedido chegar, seu resultado é exibido normalmente. Se o cancelamento deixar uma transação explícita abortada, execute `ROLLBACK` na mesma aba para continuar.
+
+Use **EXPLAIN** para consultar o plano estimado da instrução sob o cursor ou do trecho selecionado. A saída permite navegar pela árvore de operações, inspecionar as estimativas e abrir o JSON retornado pelo banco. **EXPLAIN ANALYZE** é uma ação separada que pede confirmação antes de executar a instrução e coletar métricas reais, incluindo uso de buffers. O plano e a grade de resultados ficam disponíveis separadamente na mesma aba.
+
+## Resultados e exportação
+
+Na grade, arraste o nome de uma coluna no cabeçalho para movê-la. Com o nome em foco, use **Shift + ←** ou **Shift + →**. Arraste a divisória para redimensionar a coluna ou clique duas vezes para ajustar a largura ao cabeçalho e aos valores exibidos. Com a divisória em foco, pressione **Enter** para ajustar ao conteúdo. Use **Ajustar colunas** para aplicar esse ajuste a todas as colunas do resultado selecionado.
+
+**Exportar CSV** abre a janela do sistema para escolher o nome e a pasta do arquivo. Se houver várias saídas, selecione a aba do resultado que deseja exportar. O CSV contém os nomes das colunas e todas as linhas daquele resultado, em UTF-8 com separador por vírgula. Um valor `NULL` vira um campo vazio sem aspas, e uma string vazia vira `""`. Resultados grandes usam um arquivo temporário durante a sessão.
+
+Arraste sobre as células ou use **Shift + setas** para selecionar e **Ctrl ou ⌘ + C** para copiar no formato escolhido. A cópia usa os valores originais das colunas visíveis na ordem atual, com as edições preparadas. Quando a tabela de origem for desconhecida, substitua `target_table` no INSERT. A busca atua nas linhas carregadas. Em **Colunas**, oculte, reexiba, congele e formate valores. Clique no número da linha ou use **Alt + Enter** em uma célula para ler o registro na vertical. Clique na célula para pesquisar propriedades de JSON e copiar caminhos ou valores. Nas colunas de uma chave estrangeira, as setas abrem outra aba filtrada pelos valores salvos.
+
+Selecione CSV, XLSX ou JSON para exportar o resultado original da consulta, inclusive linhas fora da grade. JSON contém objetos com texto ou `null`, com sufixos em nomes repetidos. XLSX grava texto, deixa células nulas em branco, representa texto vazio com `\E` e duplica a barra invertida inicial. Ao importar XLSX, o Saci interpreta essas convenções. Para planilhas com fórmulas ou datas, confira os valores na prévia.
+
+Na aba de dados de uma tabela editável, use **Importar** para colar do Excel ou carregar CSV UTF-8 separado por vírgulas ou a primeira aba de um XLSX. O limite é de 8 MiB e 200 alterações por lote. Confira o cabeçalho, mapeie os campos e prepare as inserções. Revise o SQL antes de aplicar. O backend usa parâmetros e verifica se a linha original mudou.
+
+## Administração
+
+No explorador, expanda **Administração** sob o banco conectado. Em **Sessões** e **Bloqueios**, acompanhe o SQL atual ou anterior, o tempo da consulta ativa ou do estado ocioso, a idade da transação e o evento de espera. A seta liga quem espera a quem bloqueia. Clique em um PID para localizar a sessão. O monitor acompanha o banco escolhido e omite a própria conexão de catálogo. A atualização começa em 5 segundos e pode ser alterada ou desligada. Cada sessão tem até 100 caminhos de 32 níveis. O PostgreSQL pode restringir a visibilidade de outras sessões.
+
+**Cancelar consulta** interrompe a instrução ativa. **Encerrar sessão** desconecta o cliente e desfaz transações abertas. Confira servidor, usuário, consulta e horário, depois digite o nome do banco, um espaço e o PID. A atualização pausa durante a confirmação. O backend confere novamente banco, PID, início da sessão, última mudança de estado e permissões. Perfis somente leitura desabilitam ações e perfis privados ocultam o SQL do monitor.
+
+**Saúde do banco** mostra o uso de conexões do servidor e as métricas do banco selecionado. Transações a partir de cinco minutos são consideradas antigas. A taxa de acerto usa os contadores de blocos do PostgreSQL. **Armazenamento das tabelas** inclui índices e mostra a manutenção mais recente, manual ou automática. **Uso dos índices** traz os contadores acumulados desde a reinicialização das estatísticas.
+
+Expanda **Mais objetos** para pesquisar os demais objetos do catálogo. Clique com o botão direito no nome da tabela ou use **Shift + F10**. O menu abre dados, detalhes, dependências e o diagrama navegável. Os modelos SQL usam parâmetros e o UPDATE vem com `WHERE FALSE` para você substituir por uma condição explícita. A exportação lê a tabela inteira em uma conexão separada, em transação somente leitura. Alterações ainda sem commit no editor ficam de fora.
+
+### Comparação de planos
+
+Execute EXPLAIN ou EXPLAIN ANALYZE duas vezes para o mesmo texto SQL na mesma aba e conexão. Abra **Comparar planos**. A aba guarda em memória as dez últimas análises registradas no histórico, compartilhadas entre as consultas. Ativar a aba privada, limpar o histórico ou mudar a retenção descarta as comparações. Com histórico desativado, os planos novos ficam fora da comparação.
+
+O destaque de custo inclui os filhos e começa em 50% do custo da raiz. Δ representa linhas reais menos estimadas por repetição. O tempo multiplica a média pelas repetições e divide pelo tempo da raiz. Operações paralelas podem se sobrepor. Os blocos lidos pelo PostgreSQL podem estar no cache do sistema operacional. Confira o tamanho da tabela, a seletividade e os índices existentes antes de alterar o banco.
+
+## Restauração e limites
+
+O Saci salva automaticamente as abas abertas, o SQL, a conexão de cada aba, os perfis conectados, as larguras e a ordem das colunas e a aba ativa no arquivo local `sql-workspace.json`, na pasta de dados do aplicativo. Ao reabrir, o Saci tenta reconectar os perfis que estavam conectados e restabelece as associações por aba. Em workspaces antigos, abas sem perfil próprio recebem a última seleção global salva. Se uma conexão falhar ao reabrir, a área de consultas mostra o erro e você pode tentar novamente pelo seletor da aba ou na tela de conexões. Para uma conexão avulsa, use **Reconectar** no seletor da aba para abrir o formulário com o destino preenchido e informar a senha. Execute o SQL restaurado para ver a grade com as larguras e a ordem salvas. Na barra de resultados, use **Restaurar larguras** para voltar às larguras padrão da aba atual. Resultados e transações ficam restritos à sessão. Por padrão, o arquivo contém o SQL das abas comuns em texto simples, inclusive valores literais.
+
+Por padrão, a execução é completa e a grade retém até 500 linhas por instrução e cerca de 4 MiB por execução. Nas opções de execução da aba, ajuste de 1 a 5.000 linhas e de 1 a 16 MiB. **Prévia rápida** aceita um SELECT simples de uma tabela e envolve a consulta em um SELECT com LIMIT. Nesse modo a exportação também é limitada. Desative a prévia e execute novamente para obter tudo. Use ORDER BY com uma chave única para obter uma ordem estável. O rodapé estima o tráfego das mensagens DataRow, a memória da grade e o tamanho do arquivo temporário.
+
+## Proteção e privacidade
+
+Em **Nova conexão** ou **Editar perfil**, abra **Proteção, privacidade e limites**. Para alterar essas opções em uma conexão ativa, desconecte o perfil primeiro.
+
+- Escolha o ambiente. A cor do ambiente tem precedência sobre a cor personalizada. **Somente leitura** restringe comandos no Saci e solicita sessões de leitura ao servidor. Use um papel com permissões adequadas no PostgreSQL.
+- A confirmação de risco vem habilitada para `UPDATE` e `DELETE` sem `WHERE`, `TRUNCATE`, `DROP TABLE`, `DROP DATABASE` e SQL que o analisador não reconhece. Produção também sinaliza operações estruturais e avançadas. A análise cobre as instruções enviadas, sem prever efeitos internos de funções ou SQL dinâmico. Exigir o nome do banco mantém a confirmação ativa.
+- A barra inferior permite ativar **Aba privada** antes de digitar. O Saci omite a aba na recuperação e exclui novas execuções do histórico. Entradas anteriores continuam no histórico até a limpeza ou expiração. Uma conexão privada estende essa opção às suas abas. Salvar um perfil como privado ou com zero dias de histórico remove as entradas desse perfil. A retenção por perfil respeita o limite global.
+- **Criptografar abas** protege `sql-workspace.json` com AES-256-GCM e uma chave no cofre do sistema. Guarde o acesso ao cofre para restaurar o arquivo. O histórico continua separado e em texto simples. Desativar a opção volta a gravar o espaço de trabalho em texto simples.
+- O limite de sessões conta abas de consulta por conexão e exclui conexões auxiliares. Passe o mouse sobre o contador para identificar as abas ociosas. O tempo limite por instrução é aplicado na abertura da sessão SQL. Zero mantém o padrão do servidor.
+- A liberação por inatividade é opcional. Além das conexões auxiliares, podem ser liberadas sessões que executaram apenas leituras simples reconhecidas, como `SELECT 1` e `SHOW statement_timeout`, ou que já foram limpas com `DISCARD ALL`. A próxima execução abre outra sessão. Consultas arbitrárias podem manter estado e ficam abertas por precaução.
+
+Antes de fechar uma aba, desconectar ou sair, revise as alterações locais da grade e as transações das sessões afetadas, mesmo se tiver trocado de conexão. Uma transação abortada admite apenas rollback. Quando o estado é desconhecido, voltar permite investigar antes de decidir pelo fechamento. Cada commit ou rollback ocorre imediatamente e continua valendo mesmo se você cancelar o fechamento de outra sessão depois.
+
+## Testes
+
+Execute `npm test` e `npm run test:e2e`. Instale o Chromium com `npx playwright install chromium` ou use `PLAYWRIGHT_CHANNEL=chrome` com o Chrome local. Os testes de interface que simulam IPC complementam a validação no desktop.
+
+Use `cargo test --manifest-path src-tauri/Cargo.toml` para os testes Rust. Para incluir os testes de integração, configure `SACI_QA_PORT` e `SACI_QA_PASSWORD` para uma instância descartável em `127.0.0.1`, com banco `saci_qa` e usuário `postgres`, e execute `cargo test --manifest-path src-tauri/Cargo.toml -- --include-ignored`. Esses testes criam uma tabela com nome aleatório e encerram uma conexão criada pelo próprio teste.
+

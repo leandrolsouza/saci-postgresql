@@ -1,0 +1,646 @@
+import { t, language } from "./i18n";
+import { clipboardData, displayValue, CellContent } from "./gridTools";
+import type { RelationTarget } from "./catalog";
+import { Maximize2 } from "lucide-react";
+import {
+  memo,
+  useCallback,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
+
+type Row = (string | null)[];
+type Cell = { row: number; column: number; value: string | null };
+type GridColumn = { name: string; key: string; sourceIndex: number; defaultWidth: number };
+type DropTarget = { key: string; side: "before" | "after" };
+
+const indexWidth = 45;
+const minColumnWidth = 84;
+const maxColumnWidth = 1200;
+const resizeStep = 16;
+
+function clampColumnWidth(value: number) {
+  return Math.min(maxColumnWidth, Math.max(minColumnWidth, Math.round(value)));
+}
+
+function gridColumns(columns: string[], rows: Row[], order?: string[]): GridColumn[] {
+  const sample = rows.slice(0, 25);
+  const occurrences = new Map<string, number>();
+  const grid = columns.map((name, sourceIndex) => {
+    const length = Math.max(name.length, ...sample.map((row) => row[sourceIndex]?.length ?? 4));
+    const occurrence = (occurrences.get(name) ?? 0) + 1;
+    occurrences.set(name, occurrence);
+    return {
+      name,
+      key: JSON.stringify([name, occurrence]),
+      sourceIndex,
+      defaultWidth: Math.max(112, Math.min(320, length * 8 + 42)),
+    };
+  });
+  if (!order) return grid;
+
+  const ranks = new Map(order.map((key, index) => [key, index]));
+  return grid.sort((left, right) => (ranks.get(left.key) ?? order.length) - (ranks.get(right.key) ?? order.length));
+}
+
+function dropSide(event: DragEvent<HTMLTableCellElement>) {
+  const { left, width } = event.currentTarget.getBoundingClientRect();
+  return event.clientX < left + width / 2 ? "before" : "after";
+}
+
+function fittedColumnWidth(header: HTMLTableCellElement, body: HTMLTableSectionElement) {
+  const range = document.createRange();
+
+  function measure(cell: HTMLTableCellElement, label: Element) {
+    // Measure the full text and reserve the space used by the cell's controls and padding.
+    range.selectNodeContents(label);
+    return (
+      range.getBoundingClientRect().width + cell.getBoundingClientRect().width - label.getBoundingClientRect().width
+    );
+  }
+
+  const heading = header.querySelector(".result-column-name")!;
+  let width = measure(header, heading);
+  for (const row of body.rows) {
+    const cell = row.cells[header.cellIndex];
+    const label = cell?.querySelector(".result-cell > span");
+    if (label) width = Math.max(width, measure(cell, label));
+    if (width >= maxColumnWidth) break;
+  }
+  return Math.ceil(width);
+}
+
+type Point = [number, number];
+type Selection = { anchor: Point; end: Point };
+const between = (n: number, a: number, b: number) => n >= Math.min(a, b) && n <= Math.max(a, b);
+const GridRows = memo(function GridRows({
+  indices,
+  selection,
+  select,
+  formats,
+  sticky,
+  record,
+  copy,
+  rows,
+  grid,
+  onOpenCell,
+  rowOffset,
+  cellPending,
+  rowDeleted,
+}: {
+  indices: number[];
+  selection?: Selection;
+  select: (point: Point, extend: boolean) => void;
+  formats: Record<string, string>;
+  sticky: (j: number) => React.CSSProperties | undefined;
+  record: (i: number) => void;
+  copy: () => void;
+  locale: string;
+  rows: Row[];
+  grid: GridColumn[];
+  onOpenCell: (cell: Cell) => void;
+  rowOffset: number;
+  cellPending?: (row: number, column: number) => boolean;
+  rowDeleted?: (row: number) => boolean;
+}) {
+  const tabStop = useRef<HTMLButtonElement | null>(null);
+
+  function navigate(event: KeyboardEvent<HTMLTableSectionElement>) {
+    if (event.key === "Enter" && event.altKey && event.target instanceof HTMLButtonElement) {
+      const tr = event.target.closest("tr");
+      if (tr) {
+        event.preventDefault();
+        record(indices[tr.sectionRowIndex]);
+      }
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
+      event.preventDefault();
+      copy();
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || !(event.target instanceof HTMLButtonElement)) return;
+    const cell = event.target.closest("td");
+    if (!cell) return;
+    const row = cell.parentElement as HTMLTableRowElement;
+    const nextByKey = {
+      ArrowLeft: row.cells[cell.cellIndex - 1],
+      ArrowRight: row.cells[cell.cellIndex + 1],
+      ArrowUp: event.currentTarget.rows[row.sectionRowIndex - 1]?.cells[cell.cellIndex],
+      ArrowDown: event.currentTarget.rows[row.sectionRowIndex + 1]?.cells[cell.cellIndex],
+    };
+    if (!Object.hasOwn(nextByKey, event.key)) return;
+    event.preventDefault();
+    const next = nextByKey[event.key as keyof typeof nextByKey];
+    if (next?.tagName === "TD") {
+      if (event.shiftKey && !selection) select([row.sectionRowIndex, cell.cellIndex - 1], false);
+      select([(next.parentElement as HTMLTableRowElement).sectionRowIndex, next.cellIndex - 1], event.shiftKey);
+      next.querySelector("button")?.focus();
+    }
+  }
+
+  return (
+    <tbody onKeyDown={navigate}>
+      {indices.map((i, r) => {
+        const row = rows[i];
+        return (
+          <tr key={i} data-deleted={rowDeleted?.(i) || undefined}>
+            <th
+              scope="row"
+              className="row-index"
+              aria-label={rowDeleted?.(i) ? t("Row {0} · Pending deletion", rowOffset + i + 1) : undefined}
+            >
+              <button
+                className="record-button"
+                type="button"
+                tabIndex={r === 0 ? 0 : -1}
+                title={t("View record")}
+                onClick={() => record(i)}
+              >
+                {rowOffset + i + 1}
+              </button>
+            </th>
+            {grid.map(({ key, sourceIndex }, j) => {
+              const value = row[sourceIndex];
+              const pending = cellPending?.(i, sourceIndex);
+              return (
+                <td
+                  key={key}
+                  style={sticky(j)}
+                  data-selected={
+                    (selection &&
+                      between(r, selection.anchor[0], selection.end[0]) &&
+                      between(j, selection.anchor[1], selection.end[1])) ||
+                    undefined
+                  }
+                  data-pending={pending || undefined}
+                >
+                  <button
+                    className="result-cell"
+                    type="button"
+                    title={t("View full value")}
+                    aria-haspopup="dialog"
+                    aria-label={
+                      pending
+                        ? t("{0} · Pending change", value === "" ? t("Empty string") : (value ?? "NULL"))
+                        : value === ""
+                          ? t("Empty string")
+                          : undefined
+                    }
+                    tabIndex={r === 0 && j === 0 ? 0 : -1}
+                    ref={r === 0 && j === 0 ? tabStop : undefined}
+                    onFocus={(event) => {
+                      if (tabStop.current) tabStop.current.tabIndex = -1;
+                      event.currentTarget.tabIndex = 0;
+                      tabStop.current = event.currentTarget;
+                    }}
+                    onPointerDown={(e) => {
+                      if (e.button === 0) select([r, j], e.shiftKey);
+                    }}
+                    onPointerEnter={(e) => {
+                      if (e.buttons === 1 && selection) select([r, j], true);
+                    }}
+                    onClick={(e) => {
+                      if (!e.shiftKey) onOpenCell({ row: i, column: sourceIndex, value });
+                    }}
+                  >
+                    <span>
+                      {value === null ? <em>NULL</em> : value === "" ? <em>""</em> : displayValue(value, formats[key])}
+                    </span>
+                    <Maximize2 size={13} aria-hidden="true" />
+                  </button>
+                </td>
+              );
+            })}
+          </tr>
+        );
+      })}
+    </tbody>
+  );
+});
+
+export type ResultGridHandle = { fitAllColumns: () => void };
+
+export function ResultGrid({
+  relation,
+  columns,
+  rows,
+  truncated,
+  columnWidths,
+  onColumnWidthsChange,
+  columnOrder,
+  onColumnOrderChange,
+  columnActions,
+  sort,
+  rowOffset = 0,
+  onFilterValue,
+  cellActions,
+  cellPending,
+  rowDeleted,
+  ref,
+}: {
+  relation?: RelationTarget;
+  columns: string[];
+  rows: Row[];
+  truncated: boolean;
+  columnWidths?: ReadonlyMap<string, number>;
+  onColumnWidthsChange: (widths: [string, number][]) => void;
+  columnOrder?: string[];
+  onColumnOrderChange: (order: string[]) => void;
+  columnActions?: (column: number) => ReactNode;
+  sort?: { column: number; direction: "ascending" | "descending" };
+  rowOffset?: number;
+  onFilterValue?: (column: number, value: string | null) => void;
+  cellActions?: (cell: Cell, close: () => void) => ReactNode;
+  cellPending?: (row: number, column: number) => boolean;
+  rowDeleted?: (row: number) => boolean;
+  ref: Ref<ResultGridHandle>;
+}) {
+  const all = useMemo(() => gridColumns(columns, rows, columnOrder), [columns, rows, columnOrder]);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const [formats, setFormats] = useState<Record<string, string>>({});
+  const [freeze, setFreeze] = useState(0);
+  const [search, setSearch] = useState("");
+  const [selection, setSelection] = useState<Selection>();
+  const [mode, setMode] = useState("headers");
+  const [status, setStatus] = useState("");
+  const [record, setRecord] = useState<number>();
+  const settings = useRef<HTMLDialogElement>(null);
+  const vertical = useRef<HTMLDialogElement>(null);
+  const grid = useMemo(() => all.filter((c) => !hidden.includes(c.key)), [all, hidden]);
+  const indices = useMemo(
+    () =>
+      rows.flatMap((row, i) =>
+        !search || grid.some((c) => (row[c.sourceIndex] ?? "NULL").toLowerCase().includes(search.toLowerCase()))
+          ? [i]
+          : [],
+      ),
+    [rows, search, grid],
+  );
+  function select(end: Point, extend: boolean) {
+    setSelection((prev) => ({ anchor: extend && prev ? prev.anchor : end, end }));
+    setStatus("");
+  }
+  async function copy() {
+    const cols = grid.filter((_, j) => !selection || between(j, selection.anchor[1], selection.end[1]));
+    const values = indices
+      .filter((_, r) => !selection || between(r, selection.anchor[0], selection.end[0]))
+      .map((i) => cols.map((c) => rows[i][c.sourceIndex]));
+    try {
+      await navigator.clipboard.writeText(
+        clipboardData(
+          mode,
+          cols.map((c) => c.name),
+          values,
+          relation,
+        ),
+      );
+      setStatus(t("Copied"));
+    } catch {
+      setStatus(t("Copy failed"));
+    }
+  }
+  const widths = grid.map(({ key, defaultWidth }) => clampColumnWidth(columnWidths?.get(key) ?? defaultWidth));
+  const rowNumberWidth = Math.max(indexWidth, String(rowOffset + rows.length).length * 8 + 25);
+  function sticky(j: number): React.CSSProperties | undefined {
+    if (j < freeze) return { position: "sticky", left: widths.slice(0, j).reduce((a, b) => a + b, 0) };
+  }
+  const table = useRef<HTMLTableElement>(null);
+  const drag = useRef<{ pointerId: number; startX: number; width: number } | null>(null);
+  const draggedColumn = useRef<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget>();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [cell, setCell] = useState<Cell>();
+  const dialogTitle = useId();
+
+  function resize(column: number, value: number) {
+    onColumnWidthsChange([[grid[column].key, clampColumnWidth(value)]]);
+  }
+
+  function fitColumns(indexes: number[]) {
+    const headers = table.current?.tHead?.rows[0]?.cells;
+    const body = table.current?.tBodies[0];
+    if (!headers || !body) return;
+
+    onColumnWidthsChange(
+      indexes.map((index) => {
+        // The first header is the row number, which has a fixed width.
+        const width = fittedColumnWidth(headers[index + 1], body);
+        return [grid[index].key, clampColumnWidth(width)];
+      }),
+    );
+  }
+
+  useImperativeHandle(ref, () => ({ fitAllColumns: () => fitColumns(grid.map((_, index) => index)) }));
+
+  function moveColumn(source: string, target: string, side: DropTarget["side"]) {
+    if (source === target) return;
+    setSelection(undefined);
+    const order = all.map(({ key }) => key);
+    const next = order.filter((key) => key !== source);
+    next.splice(next.indexOf(target) + (side === "after" ? 1 : 0), 0, source);
+    if (next.some((key, index) => key !== order[index])) onColumnOrderChange(next);
+  }
+
+  function endColumnDrag() {
+    draggedColumn.current = null;
+    setDropTarget(undefined);
+  }
+
+  function trackColumnDrop(event: DragEvent<HTMLTableCellElement>, key: string) {
+    if (!draggedColumn.current) return;
+    if (draggedColumn.current === key) {
+      setDropTarget(undefined);
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const side = dropSide(event);
+    setDropTarget((current) => (current?.key === key && current.side === side ? current : { key, side }));
+  }
+
+  function dropColumn(event: DragEvent<HTMLTableCellElement>, key: string) {
+    const source = draggedColumn.current;
+    if (!source) return;
+    event.preventDefault();
+    moveColumn(source, key, dropSide(event));
+    endColumnDrag();
+  }
+
+  function moveColumnWithKeyboard(event: KeyboardEvent<HTMLSpanElement>, index: number) {
+    if (!event.shiftKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+    event.preventDefault();
+    const right = event.key === "ArrowRight";
+    const target = grid[index + (right ? 1 : -1)];
+    if (target) moveColumn(grid[index].key, target.key, right ? "after" : "before");
+  }
+
+  function startResize(event: PointerEvent<HTMLSpanElement>, width: number) {
+    if (event.button !== 0 || drag.current) return;
+    event.preventDefault();
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { pointerId: event.pointerId, startX: event.clientX, width };
+  }
+
+  function resizeWithKeyboard(event: KeyboardEvent<HTMLSpanElement>, column: number) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      fitColumns([column]);
+      return;
+    }
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    resize(column, widths[column] + (event.key === "ArrowRight" ? resizeStep : -resizeStep));
+  }
+
+  const openCell = useCallback((cell: Cell) => {
+    setCell(cell);
+    dialog.current?.showModal();
+  }, []);
+
+  return (
+    <>
+      <div className="grid-tools">
+        <input
+          type="search"
+          placeholder={t("Search grid")}
+          aria-label={t("Search grid")}
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setSelection(undefined);
+          }}
+        />
+        {search && (
+          <span>
+            {indices.length}/{rows.length}
+          </span>
+        )}
+        <button type="button" onClick={() => settings.current?.showModal()}>
+          {t("Columns")}
+        </button>
+        <select aria-label={t("Copy format")} value={mode} onChange={(e) => setMode(e.target.value)}>
+          <option value="headers">Excel · {t("With headers")}</option>
+          <option value="plain">Excel · {t("Without headers")}</option>
+          <option value="json">JSON</option>
+          <option value="insert">INSERT{relation ? "" : " · target_table"}</option>
+        </select>
+        <button type="button" disabled={!indices.length} onClick={() => void copy()}>
+          {selection ? t("Copy selection") : t("Copy grid")}
+        </button>
+        {selection && (
+          <button
+            type="button"
+            onClick={() => {
+              setSelection(undefined);
+              setStatus("");
+            }}
+          >
+            {t("Clear selection")}
+          </button>
+        )}
+        <span role="status">{status}</span>
+      </div>
+      <dialog className="cell-dialog grid-settings" ref={settings}>
+        <form method="dialog" className="cell-dialog-header">
+          <h2>{t("Columns")}</h2>
+          <button>{t("Close")}</button>
+        </form>
+        <label>
+          {t("Freeze first columns")}{" "}
+          <input
+            type="number"
+            min={0}
+            max={grid.length}
+            value={Math.min(freeze, grid.length)}
+            onChange={(e) => setFreeze(Math.max(0, Math.min(grid.length, +e.target.value)))}
+          />
+        </label>
+        {all.map((c) => (
+          <div key={c.key}>
+            <label>
+              <input
+                type="checkbox"
+                checked={!hidden.includes(c.key)}
+                disabled={grid.length === 1 && !hidden.includes(c.key)}
+                onChange={(e) => {
+                  setSelection(undefined);
+                  setHidden(e.target.checked ? hidden.filter((k) => k !== c.key) : [...hidden, c.key]);
+                }}
+              />
+              {c.name}
+            </label>
+            <select
+              aria-label={t("Format {0}", c.name)}
+              value={formats[c.key] ?? ""}
+              onChange={(e) => setFormats({ ...formats, [c.key]: e.target.value })}
+            >
+              <option value="">{t("Original")}</option>
+              <option value="date">{t("Date")}</option>
+              <option value="number">{t("Number")}</option>
+              <option>BRL</option>
+              <option>USD</option>
+              <option>EUR</option>
+            </select>
+          </div>
+        ))}
+      </dialog>
+      <dialog className="cell-dialog grid-settings" ref={vertical}>
+        <form method="dialog" className="cell-dialog-header">
+          <h2>
+            {t("View record")} #{rowOffset + (record ?? 0) + 1}
+          </h2>
+          <button>{t("Close")}</button>
+        </form>
+        {record !== undefined &&
+          rows[record] &&
+          all.map((c) => (
+            <div key={c.key}>
+              <strong>{c.name}</strong>
+              <code>{rows[record][c.sourceIndex] === "" ? '""' : (rows[record][c.sourceIndex] ?? "NULL")}</code>
+            </div>
+          ))}
+      </dialog>
+      <div className="grid-scroll" tabIndex={0} aria-label={t("Results grid")}>
+        <table ref={table} style={{ width: widths.reduce((total, width) => total + width, rowNumberWidth) }}>
+          <colgroup>
+            <col style={{ width: rowNumberWidth }} />
+            {grid.map(({ key }, index) => (
+              <col key={key} style={{ width: widths[index] }} />
+            ))}
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col" className="row-index">
+                #
+              </th>
+              {grid.map(({ name, key, sourceIndex }, index) => (
+                <th
+                  scope="col"
+                  style={sticky(index)}
+                  key={key}
+                  data-drop-side={dropTarget?.key === key ? dropTarget.side : undefined}
+                  aria-sort={sort?.column === sourceIndex ? sort.direction : undefined}
+                  onDragOver={(event) => trackColumnDrop(event, key)}
+                  onDrop={(event) => dropColumn(event, key)}
+                >
+                  <div className={columnActions ? "result-column-with-actions" : undefined}>
+                    <span
+                      className="result-column-name"
+                      draggable
+                      tabIndex={0}
+                      aria-keyshortcuts="Shift+ArrowLeft Shift+ArrowRight"
+                      title={t("{0} · Drag or use Shift + arrow to move", name)}
+                      onDragStart={(event) => {
+                        draggedColumn.current = key;
+                        event.dataTransfer.effectAllowed = "move";
+                        event.dataTransfer.setData("application/x-saci-column", "column");
+                      }}
+                      onDragEnd={endColumnDrag}
+                      onKeyDown={(event) => moveColumnWithKeyboard(event, index)}
+                    >
+                      {name}
+                    </span>
+                    {columnActions && <div className="result-column-actions">{columnActions(sourceIndex)}</div>}
+                  </div>
+                  <span
+                    className="column-resize"
+                    role="separator"
+                    tabIndex={0}
+                    aria-orientation="vertical"
+                    aria-label={t("Resize column {0}", name)}
+                    aria-valuemin={minColumnWidth}
+                    aria-valuemax={maxColumnWidth}
+                    aria-valuenow={widths[index]}
+                    aria-valuetext={`${widths[index]} pixels`}
+                    aria-keyshortcuts="ArrowLeft ArrowRight Enter"
+                    title={t("Drag to resize or double-click to fit content")}
+                    onDoubleClick={() => fitColumns([index])}
+                    onPointerDown={(event) => startResize(event, widths[index])}
+                    onPointerMove={(event) => {
+                      const start = drag.current;
+                      if (start?.pointerId === event.pointerId)
+                        resize(index, start.width + event.clientX - start.startX);
+                    }}
+                    onLostPointerCapture={(event) => {
+                      if (drag.current?.pointerId === event.pointerId) drag.current = null;
+                    }}
+                    onKeyDown={(event) => resizeWithKeyboard(event, index)}
+                  />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <GridRows
+            indices={indices}
+            selection={selection}
+            select={select}
+            copy={() => void copy()}
+            formats={formats}
+            sticky={sticky}
+            record={(i) => {
+              setRecord(i);
+              vertical.current?.showModal();
+            }}
+            locale={language()}
+            key={JSON.stringify(grid.map(({ key }) => key))}
+            rows={rows}
+            grid={grid}
+            onOpenCell={openCell}
+            rowOffset={rowOffset}
+            cellPending={cellPending}
+            rowDeleted={rowDeleted}
+          />
+        </table>
+        {rows.length === 0 && !truncated && <p className="grid-empty">{t("The query returned no rows.")}</p>}
+      </div>
+      <dialog className="cell-dialog" ref={dialog} aria-labelledby={dialogTitle}>
+        <div className="cell-dialog-header">
+          <div>
+            <h2 id={dialogTitle}>{t("Cell value")}</h2>
+            {cell && (
+              <p>
+                {columns[cell.column]} {t("· Row")} {rowOffset + cell.row + 1}
+              </p>
+            )}
+          </div>
+          <form method="dialog">
+            <button className="button button-secondary">{t("Close")}</button>
+          </form>
+        </div>
+        {cell &&
+          (cell.value === null || cell.value === "" ? (
+            <p className="cell-value-state">{cell.value === null ? "NULL" : t("Empty string")}</p>
+          ) : (
+            <CellContent key={cell.row + "-" + cell.column} value={cell.value} />
+          ))}
+        {cell && (onFilterValue || cellActions) && (
+          <div className="cell-actions">
+            {onFilterValue && (
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => {
+                  dialog.current?.close();
+                  onFilterValue(cell.column, cell.value);
+                }}
+              >
+                {t("Filter by this value")}
+              </button>
+            )}
+            {cellActions?.(cell, () => dialog.current?.close())}
+          </div>
+        )}
+      </dialog>
+    </>
+  );
+}

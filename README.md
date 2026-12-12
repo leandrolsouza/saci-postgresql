@@ -1,0 +1,130 @@
+# Saci PostgreSQL
+
+**English** · [Português (Brasil)](README.pt-BR.md)
+
+Saci is a desktop PostgreSQL client prototype built with Tauri 2, React, CodeMirror, and `tokio-postgres`.
+
+English is the default language. Choose **Português** or **English** next to the theme button in the top bar. The interface changes immediately and Saci saves the preference locally. Existing SQL, database values, and messages from PostgreSQL stay in their original language.
+
+## Windows x64
+
+Download the **setup.exe** installer from the [latest release](https://github.com/leandrolsouza/saci-postgresql/releases/latest). Windows may display an unknown publisher warning because the installer lacks an Authenticode certificate. Saci checks GitHub for updates before restoring tabs. Choose **Install** to download, verify the Tauri signature and close Saci for installation, or **Later** to continue. Offline startup is supported.
+
+See the [release guide](RELEASING.md) for versioning and signing.
+
+## Run in development
+
+Install Node.js and stable Rust 1.89 or later for profile file locking. On Windows, install Microsoft C++ Build Tools with the **Desktop development with C++** workload and WebView2. For other platforms, see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```powershell
+npm ci
+npm run tauri dev
+```
+
+1. Open **Manage connections** in the top bar and choose **New connection**. Enter the host, port, database, username, and password, then select **Connect**. TLS uses the system trust store and verifies the server name. For a local instance configured without TLS, clear **Require TLS**.
+2. Edit the sample SQL and click **Run** or press **Ctrl+Enter** (**⌘+Enter** on macOS). Saci runs the selection or the statement under the cursor. To run the entire editor, open the arrow beside **Run** and choose **Run script**, or press **Ctrl+Shift+Enter** (**⌘+Shift+Enter** on macOS).
+3. Read the output in **Results**. For multiple outputs, switch between **Result 1**, **Result 2**, and subsequent tabs. **More** lists tabs that do not fit. With a result tab focused, use the left and right arrow keys to switch outputs.
+
+Use the moon or sun button in the top bar to switch themes. Saci remembers your choice.
+
+## Connections and profiles
+
+Fill out **New connection**, choose **Save as profile**, and enter a name. **Test connection** checks the current settings, including edits to existing profiles. Choose **Save and connect** to select the profile in the editor or **Save profile** to store it for later. If the database is unavailable after saving, you can retry with the saved profile. **Connections** shows the active database at the top and marks connected profiles under **Saved profiles**.
+
+Saci stores connection settings in `connection-profiles.json` and passwords in Windows Credential Manager, macOS Keychain, or a Secret Service provider on Linux. Linux requires the service in the desktop session and D-Bus development libraries to build the backend.
+
+## Explorer and SQL editor
+
+**Explorer** lists connected databases and highlights the selected one. Click a database name or use **Tab connection** to select it. Use the arrow beside a database to expand or collapse its tree. Expand a schema to see tables and views, including materialized views. Expand an object to see column names and types.
+
+After creating or changing objects, choose **Refresh explorer** in the connection menu. This also refreshes autocomplete. The catalog uses a separate session and shows committed changes. Temporary tables remain available in the editor session where you created them.
+
+Double-click a table or view to open its data in a tab on the original connection. Press **Enter** to open data or **Space** to expand columns. Navigate with **Previous page**, **Next page**, and **Rows per page**. Column headers offer sorting and filtering. Open a cell and choose **Filter by this value** to match its displayed value. PostgreSQL applies all active filters together before pagination. Click a filter to remove it. Saci restores the data source when you reopen a tab. Page, filters, and sorting last for the app session.
+
+The editor suggests schemas, tables, views, and columns as you type. Press **Ctrl+Space** to open suggestions and **Tab** or **Enter** to accept one. Suggestions include columns from referenced tables and views, even after an alias. The editor quotes names when needed. Unqualified names follow the connection's initial `search_path`.
+
+Use **Details and DDL** beside a table or view to inspect columns, keys, constraints, indexes, and structural DDL. **Find objects** searches tables and views by name across open connections. In the editor, **Ctrl+K** (**⌘+K** on macOS) searches the tab's connection. **Ctrl+B** (**⌘+B**) opens the definition of a recognized reference under the cursor. After `JOIN ` or `ON `, autocomplete can suggest declared foreign key relationships, including aliases and composite keys.
+
+## Productivity
+
+Open the command palette from **SQL** or with **Ctrl+Shift+P**. Use ⌘ instead of Ctrl on macOS. **Shift+Alt+F** formats the selection or document, **Ctrl+F** opens search and replace, and **Ctrl+O** and **Ctrl+S** open and save UTF-8 SQL files using native dialogs. The palette includes formatting preferences, script comparison and local syntax validation. The local parser can differ from PostgreSQL and does not resolve database objects. Server errors with a position highlight the original SQL. Hover over built-in functions for signatures and catalog descriptions.
+
+**Ctrl+Shift+L** opens the query library. Save folders, tags, descriptions, favorites and optional connection associations. Mark a query as a snippet to suggest it in autocomplete. Explicitly saving private SQL creates a persistent copy. Library entries use workspace encryption when enabled. In the browser preview they last only until reload.
+
+**Ctrl+Shift+H** opens history with filters for text, connection, dates, status and duration. Grouping combines identical SQL by connection and mode. Clearing history still applies to the chosen connection or all connections regardless of search filters.
+
+Double-click a tab to rename it, drag to reorder within its pinned or unpinned group, or right-click to open commands. **Ctrl+Shift+A** searches tabs. Batch closing skips pinned tabs and checks all pending work before closing. **Ctrl+Shift+T** restores up to 20 recently closed non-private tabs without results or transactions.
+
+The explorer lists recent and favorite profiles. **Import profiles** reads Saci JSON such as `connection-profiles.json`. Choose a profile and review its settings before saving. Credentials are ignored. The footer displays initial connection metadata, cursor position, results, pending work and active SQL session disconnections.
+
+## Tabs, sessions, and transactions
+
+**Tab connection** changes only the active query. The **+** button opens a query on the same connection. In Explorer, choose **New query** from a connection menu to open a tab on that connection. Select a saved profile in the top bar to connect directly or choose **New connection** to open the form.
+
+**Run** shows the tab's database and profile. Choose an optional color in **Edit profile** to identify the environment on the tab and beside **Run**. **Results** and **Execution plan** show the source database of the last execution even after you switch connections.
+
+Each tab retains its SQL, last output, and selected result. Each tab and connection pair has a separate PostgreSQL session. Switching back resumes that session, including temporary tables and transactions. Saci warns you if it detects an open transaction on the previous connection. **Disconnect** in the database menu ends its sessions. Tabs retain their selection so you can reconnect. Closing a tab ends its sessions.
+
+The tab bar shows the active query's transaction status. Use **Commit** or **Rollback** to finish a transaction in that session. If PostgreSQL reports an aborted transaction, use **Rollback** before continuing. These controls preserve the displayed grid and plan. If the server prevents Saci from reading the status, the bar shows it as unavailable.
+
+## History and panel layout
+
+**Query history** shows submitted SQL, connection, time, duration, and status. Select an entry and choose **Open in new query** to recover the text. **Clear history** applies to the selected connection or all connections, depending on the filter. Retention defaults to 30 days. Change it in the panel or enter 0 to disable and clear history. The local `query-history.json` file holds up to 2,000 recent entries and 16 MiB of SQL text, including literal values.
+
+Toggle Explorer from the top bar. Drag the vertical divider or focus it and use the left and right arrows to adjust the width. Double-click it or press **Enter** while focused to reset it. Saci restores the sidebar width and visibility when you reopen the app.
+
+The editor starts at 40% of the available height and results at 60%. Drag the horizontal divider or use the arrow keys when focused. Double-click or press **Enter** to restore the 40/60 split. **Expand editor** and **Expand results** fill the query area. **Return to split view** restores the tab's proportions. Saci remembers the split and view mode for each tab.
+
+## Cancellation and execution plans
+
+Click **Cancel** in the running query's tab to request cancellation in that session. If the query finishes before the request arrives, Saci displays its result. If cancellation leaves an explicit transaction aborted, run `ROLLBACK` in the same tab.
+
+Choose **EXPLAIN** for the estimated plan of the current statement or selection. Explore the operation tree, inspect estimates, or open the JSON returned by PostgreSQL. **EXPLAIN ANALYZE** asks for confirmation because it runs the statement to collect actual metrics, including buffer usage. Data changes can take effect. The plan and result grid remain available separately in the same tab.
+
+## Results and export
+
+Drag a column name to reorder it or focus it and press **Shift + ←** or **Shift + →**. Drag a divider to resize a column. Double-click the divider or focus it and press **Enter** to fit the header and displayed values. **Fit columns** adjusts all columns in the selected result.
+
+Choose a result tab and select **Export CSV** to pick a filename and folder in the system dialog. The UTF-8 CSV includes column names and all rows of that result, separated by commas. A `NULL` becomes an unquoted empty field. An empty string becomes `""`. Large results use a temporary file during the session.
+
+Drag across cells or use **Shift + arrows** and **Ctrl or ⌘ + C**. Copy uses visible columns in display order, including staged values. Replace `target_table` in copied INSERT statements when the source is unknown. Search filters loaded rows. Use **Columns** to toggle, freeze and format columns. Select a row number or press **Alt + Enter** in a cell for a vertical view. Open a cell to search JSON properties, copy paths or values, or follow a foreign key using saved values.
+
+Choose CSV, XLSX or JSON to export the original query result including rows beyond the grid. JSON uses strings and nulls, with suffixes for duplicate keys. XLSX stores text, leaves nulls blank, uses `\E` for empty strings and doubles leading backslashes. XLSX import decodes these conventions. Check dates and formula values in the preview.
+
+In an editable table tab choose **Import** to paste from Excel or load comma-separated UTF-8 CSV or the first XLSX sheet. Limits are 8 MiB and 200 changes per batch. Check headers, map fields and stage inserts. Review SQL before applying. The backend binds parameters and checks for concurrent changes.
+
+## Administration
+
+Expand **Administration** under a connected database. **Sessions** and **Locks** show the current or last SQL, query or state duration, transaction age and wait event. Follow waiting PID → blocker and select a PID to find its row. The monitor excludes its own catalog connection and refreshes every five seconds by default. Adjust or disable polling as needed. Paths are limited to 100 per session and 32 levels. PostgreSQL privileges affect visibility.
+
+**Cancel query** interrupts active work. **Terminate session** disconnects the client and rolls back open work. Review the target and type the database name, a space and the PID. Polling pauses for confirmation. The backend checks the database, PID, backend start, state change and permissions again. Read-only profiles disable signals. Private profiles hide monitored SQL.
+
+**Database health** includes server connection usage, database cache hits and transactions at least five minutes old. **Table storage** includes indexes and the latest manual or automatic maintenance. **Index usage** shows counters since statistics reset.
+
+Expand **More objects** to search the additional catalog categories. Right-click a table or press **Shift + F10** for data, details, SQL templates, dependencies and the navigable relationship diagram. Replace the UPDATE template's `WHERE FALSE` with an explicit condition. Direct export reads the full table in a separate read-only transaction without uncommitted editor changes.
+
+### Comparing plans
+
+Run EXPLAIN or EXPLAIN ANALYZE twice for identical SQL in the same tab and connection. Open **Compare plans**. Each tab holds its ten latest history-eligible analyses in memory across queries. Enabling private mode, clearing history or changing retention clears comparisons. Disabling history excludes new plans.
+
+Highlighted nodes include children and cost at least 50% of root cost. Δ is actual minus estimated rows per loop. Inclusive time multiplies average node time by loops and divides by root time. Parallel work can overlap. PostgreSQL block reads can be served by the OS cache. Check table size, selectivity and existing indexes before making changes.
+
+## Workspace recovery and limits
+
+Saci automatically saves open tabs, SQL, per-tab connections, connected profiles, column widths and order, and the active tab in `sql-workspace.json` in the app data directory. On startup it tries to reconnect previously connected profiles and restore tab associations. In older workspaces, tabs without a profile inherit the last saved global selection.
+
+If reconnection fails, the query area shows the error. Retry from the tab selector or **Connections**. For a one-time connection, choose **Reconnect** in the tab selector to open the prefilled form and enter the password. Run restored SQL to see the saved column widths and order. **Reset widths** restores default widths in the current tab. Results and transactions last only for the session. By default, the workspace stores SQL as plain text, including literal values.
+
+Full execution defaults to 500 displayed rows per statement and approximately 4 MiB per run. Adjust these limits in **Run options** per tab (1–5,000 rows and 1–16 MiB). **Quick preview** wraps a simple single-table SELECT in an outer SELECT with LIMIT. This also limits exports. Turn it off and rerun for complete results. Use ORDER BY with a unique key for stable ordering. The footer estimates PostgreSQL DataRow traffic, retained grid bytes and temporary file size.
+
+## Protection and privacy
+
+Open **Protection, privacy and limits** in the connection form. Disconnect a profile before changing its safeguards. Set an environment, request read-only sessions, configure query session limits and timeouts, and optionally require the database name for risky commands. Use appropriate PostgreSQL permissions. The parser checks submitted statements and cannot predict the effects of dynamic SQL or functions.
+
+Closing a tab, disconnecting or quitting checks affected sessions, including previously selected connections. Review local grid drafts separately. Each commit or rollback takes effect immediately. An aborted transaction only offers rollback. An unknown state requires explicit confirmation to close.
+
+The footer counts editor sessions per connection. Hover over the counter to see idle tabs. Optional idle release applies to auxiliary connections and sessions known to be stateless, such as sessions that only ran simple constant queries. A released session reconnects on demand.
+
+Enable **Private tab** before entering sensitive SQL to omit the tab from recovery and skip new history entries. Saving a private profile or setting its history retention to zero removes that profile's history. The global retention period caps profile retention. **Encrypt workspace** protects the workspace file using AES-256-GCM with a key stored in the system keychain. Recovery requires access to this key. Query history remains a separate plain-text file.
+
+Run `npm test`, `npm run test:e2e` (install Chromium with `npx playwright install chromium` or set `PLAYWRIGHT_CHANNEL=chrome`) and `cargo test --manifest-path src-tauri/Cargo.toml`. To include the database tests, set `SACI_QA_PORT` and `SACI_QA_PASSWORD` for a disposable local PostgreSQL instance with user `postgres` and database `saci_qa`, then append `-- --include-ignored` to the Rust test command.

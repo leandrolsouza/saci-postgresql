@@ -1,0 +1,81 @@
+name: Windows release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+  installer:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check release version
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauri = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $rust = (cargo metadata --locked --manifest-path src-tauri/Cargo.toml --format-version 1 --no-deps | ConvertFrom-Json).packages[0].version
+          if ($version -notmatch '^\d+\.\d+\.\d+$' -or $env:GITHUB_REF_NAME -cne "v$version" -or $tauri -ne $version -or $rust -ne $version) {
+            throw "Tag, npm, Tauri and Cargo versions must agree"
+          }
+      - run: npm ci
+      - name: Build and sign NSIS installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run tauri build
+      - name: Prepare updater manifest
+        run: |
+          $files = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($files.Count -ne 1) { throw "Expected one installer" }
+          $file = $files[0]
+          $signature = (Get-Content "$($file.FullName).sig" -Raw).Trim()
+          if (!$signature) { throw "Missing signature" }
+          $name = "Saci-PostgreSQL-$env:GITHUB_REF_NAME-x64-setup.exe"
+          New-Item -ItemType Directory release
+          Copy-Item $file.FullName "release/$name"
+          Copy-Item "$($file.FullName).sig" "release/$name.sig"
+          (Get-FileHash $file.FullName).Hash.ToLower() + "  $name" | Set-Content release/SHA256SUMS.txt
+          @{
+            version = $env:GITHUB_REF_NAME.Substring(1)
+            pub_date = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{
+              'windows-x86_64' = @{
+                url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$name"
+                signature = $signature
+              }
+            }
+          } | ConvertTo-Json -Depth 5 | Set-Content release/latest.json -Encoding utf8NoBOM
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: release/
+          retention-days: 7
+  publish:
+    needs: [checks, installer]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: release
+      - name: Publish verified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* -R "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Saci PostgreSQL $GITHUB_REF_NAME" --generate-notes \
+            --notes "Windows x64 · Download the setup.exe installer. Saci checks for signed updates at startup. The installer has no Windows Authenticode certificate."

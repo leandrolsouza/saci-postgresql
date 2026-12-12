@@ -1,0 +1,201 @@
+.admin-links,
+.extra-catalog {
+  padding: 4px 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.admin-links summary,
+.extra-catalog summary {
+  cursor: pointer;
+  padding: 3px;
+  color: var(--accent);
+}
+.admin-links button,
+.admin-dialog button:not(.button),
+.table-actions button:not(.button),
+.plan-compare button {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.admin-links button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: none;
+}
+:is(.admin-links, .admin-dialog, .table-actions, .plan-compare) button:not(.button):hover,
+.admin-dialog button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--accent);
+}
+.admin-dialog {
+  width: min(1150px, 94vw);
+  height: min(760px, 90vh);
+}
+.admin-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.admin-dialog nav,
+.admin-controls,
+.table-actions nav,
+.plan-compare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+:is(.admin-dialog, .table-actions, .extra-catalog, .plan-compare) :is(input, select) {
+  border: 1px solid var(--border-control);
+  color: var(--text);
+  background: var(--paper);
+  padding: 6px;
+  border-radius: 6px;
+  max-width: 100%;
+}
+.admin-dialog small,
+.table-actions small {
+  color: var(--muted);
+}
+.health-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: 8px;
+}
+.health-stats div {
+  background: var(--surface);
+  padding: 9px 12px;
+  border-radius: 8px;
+}
+.health-stats strong {
+  display: block;
+  font-size: 18px;
+}
+.admin-scroll,
+.chain-list {
+  overflow: auto;
+  min-height: 0;
+}
+.chain-list {
+  max-height: 25%;
+  flex: none;
+}
+.admin-dialog table {
+  width: 100%;
+  border-spacing: 0;
+  text-align: left;
+  font-size: 13px;
+}
+.admin-dialog :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.admin-dialog th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-raised);
+}
+.admin-dialog tr[data-hot="true"] {
+  background: var(--selected);
+}
+.admin-dialog pre,
+.table-actions pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px var(--mono);
+  overflow: auto;
+  max-height: 160px;
+  min-width: 155px;
+}
+.table-actions {
+  width: min(850px, 93vw);
+}
+.table-actions nav,
+.table-actions h3,
+.table-actions details,
+.table-actions pre {
+  margin-top: 12px;
+}
+.relation-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding-block: 10px;
+}
+.relation-map button,
+.relation-map small {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.relation-map button {
+  margin-top: 4px;
+}
+.relation-map > strong {
+  background: var(--selected);
+  padding: 12px;
+  border-radius: 8px;
+  color: var(--accent);
+  max-width: 200px;
+  overflow-wrap: anywhere;
+}
+.extra-catalog details {
+  padding-left: 10px;
+}
+.extra-catalog p {
+  padding: 4px 8px;
+}
+.plan-history {
+  padding: 5px 14px;
+  max-height: 44%;
+  overflow: auto;
+  font-size: 12px;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+.plan-history summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.plan-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.plan-pair pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px var(--mono);
+}
+.plan-history table {
+  width: 100%;
+  text-align: left;
+}
+.plan-history tr[data-changed="true"] {
+  background: var(--selected);
+}
+.plan-node[data-hot="true"] .plan-cost {
+  color: var(--accent);
+  font-weight: 700;
+}
+.plan-guide {
+  font-size: 12px;
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+.plan-guide strong {
+  color: var(--accent);
+}
+.signal {
+  display: grid;
+  gap: 16px;
+  margin: 16px auto;
+  max-width: 680px;
+}

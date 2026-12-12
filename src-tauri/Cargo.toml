@@ -1,0 +1,29 @@
+[package]
+name = "saci-postgresql"
+version = "0.1.0"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+aes-gcm = "0.10"
+calamine = "0.40.0"
+futures-util = "0.3"
+keyring = { version = "3.6.3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
+native-tls = "0.2"
+postgres-native-tls = "0.5"
+regex = "1"
+rust_xlsxwriter = { version = "0.105.0", features = ["constant_memory"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlparser = { version = "0.55", features = ["visitor"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "sync", "time"] }
+tokio-postgres = { version = "0.7.19", features = ["with-serde_json-1"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[target."cfg(windows)".dependencies]
+tauri-plugin-updater = "2"

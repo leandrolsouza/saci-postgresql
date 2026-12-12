@@ -1,0 +1,14 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+target/
+src-tauri/gen/
+*.local
+.env
+.env.*
+.playwright-cli/
+*.key
+*.dpapi
+*.pfx
+*.pem
