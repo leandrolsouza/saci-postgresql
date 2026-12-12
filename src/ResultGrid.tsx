@@ -1,10 +1,13 @@
+import { PreferencesContext } from "./preferences";
 import { t, language } from "./i18n";
 import { clipboardData, displayValue, CellContent } from "./gridTools";
 import type { RelationTarget } from "./catalog";
-import { Maximize2 } from "lucide-react";
+import { Copy, Columns3, Filter, Maximize2, Rows3 } from "lucide-react";
+import { ContextMenu, menuPoint, type MenuPoint } from "./ContextMenu";
 import {
   memo,
   useCallback,
+  useContext,
   useId,
   useImperativeHandle,
   useMemo,
@@ -16,6 +19,11 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+
+// PostgreSQL returns text here. Only apply date formatting to ISO-shaped values.
+function globalFormat(value: string, display: string) {
+  return display === "date" && !/^\d{4}-\d\d-\d\d(?:[ T]|$)/.test(value) ? "" : display;
+}
 
 type Row = (string | null)[];
 type Cell = { row: number; column: number; value: string | null };
@@ -92,6 +100,7 @@ const GridRows = memo(function GridRows({
   rows,
   grid,
   onOpenCell,
+  onMenu,
   rowOffset,
   cellPending,
   rowDeleted,
@@ -107,10 +116,12 @@ const GridRows = memo(function GridRows({
   rows: Row[];
   grid: GridColumn[];
   onOpenCell: (cell: Cell) => void;
+  onMenu: (point: MenuPoint, cell: Cell) => void;
   rowOffset: number;
   cellPending?: (row: number, column: number) => boolean;
   rowDeleted?: (row: number) => boolean;
 }) {
+  const { nullLabel, display } = useContext(PreferencesContext);
   const tabStop = useRef<HTMLButtonElement | null>(null);
 
   function navigate(event: KeyboardEvent<HTMLTableSectionElement>) {
@@ -190,7 +201,7 @@ const GridRows = memo(function GridRows({
                     aria-haspopup="dialog"
                     aria-label={
                       pending
-                        ? t("{0} · Pending change", value === "" ? t("Empty string") : (value ?? "NULL"))
+                        ? t("{0} · Pending change", value === "" ? t("Empty string") : (value ?? nullLabel))
                         : value === ""
                           ? t("Empty string")
                           : undefined
@@ -205,6 +216,11 @@ const GridRows = memo(function GridRows({
                     onPointerDown={(e) => {
                       if (e.button === 0) select([r, j], e.shiftKey);
                     }}
+                    onContextMenu={event => {
+                      if (!selection || !between(r, selection.anchor[0], selection.end[0]) ||
+                          !between(j, selection.anchor[1], selection.end[1])) select([r, j], false);
+                      onMenu(menuPoint(event), { row: i, column: sourceIndex, value });
+                    }}
                     onPointerEnter={(e) => {
                       if (e.buttons === 1 && selection) select([r, j], true);
                     }}
@@ -213,7 +229,7 @@ const GridRows = memo(function GridRows({
                     }}
                   >
                     <span>
-                      {value === null ? <em>NULL</em> : value === "" ? <em>""</em> : displayValue(value, formats[key])}
+                      {value === null ? <em>{nullLabel}</em> : value === "" ? <em>""</em> : displayValue(value, formats[key] ?? globalFormat(value, display))}
                     </span>
                     <Maximize2 size={13} aria-hidden="true" />
                   </button>
@@ -264,6 +280,7 @@ export function ResultGrid({
   rowDeleted?: (row: number) => boolean;
   ref: Ref<ResultGridHandle>;
 }) {
+  const { nullLabel, display } = useContext(PreferencesContext);
   const all = useMemo(() => gridColumns(columns, rows, columnOrder), [columns, rows, columnOrder]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [formats, setFormats] = useState<Record<string, string>>({});
@@ -272,6 +289,8 @@ export function ResultGrid({
   const [selection, setSelection] = useState<Selection>();
   const [mode, setMode] = useState("headers");
   const [status, setStatus] = useState("");
+  const [menu, setMenu] = useState<{ point: MenuPoint; cell: Cell }>();
+  const closeMenu = useCallback(() => setMenu(undefined), []);
   const [record, setRecord] = useState<number>();
   const settings = useRef<HTMLDialogElement>(null);
   const vertical = useRef<HTMLDialogElement>(null);
@@ -279,30 +298,26 @@ export function ResultGrid({
   const indices = useMemo(
     () =>
       rows.flatMap((row, i) =>
-        !search || grid.some((c) => (row[c.sourceIndex] ?? "NULL").toLowerCase().includes(search.toLowerCase()))
+        !search || grid.some((c) => (row[c.sourceIndex] ?? nullLabel).toLowerCase().includes(search.toLowerCase()))
           ? [i]
           : [],
       ),
-    [rows, search, grid],
+    [rows, search, grid, nullLabel],
   );
   function select(end: Point, extend: boolean) {
     setSelection((prev) => ({ anchor: extend && prev ? prev.anchor : end, end }));
     setStatus("");
   }
-  async function copy() {
+  function copy() {
     const cols = grid.filter((_, j) => !selection || between(j, selection.anchor[1], selection.end[1]));
     const values = indices
       .filter((_, r) => !selection || between(r, selection.anchor[0], selection.end[0]))
       .map((i) => cols.map((c) => rows[i][c.sourceIndex]));
+    return writeClipboard(clipboardData(mode, cols.map(c => c.name), values, relation));
+  }
+  async function writeClipboard(text: string) {
     try {
-      await navigator.clipboard.writeText(
-        clipboardData(
-          mode,
-          cols.map((c) => c.name),
-          values,
-          relation,
-        ),
-      );
+      await navigator.clipboard.writeText(text);
       setStatus(t("Copied"));
     } catch {
       setStatus(t("Copy failed"));
@@ -409,6 +424,21 @@ export function ResultGrid({
 
   return (
     <>
+      {menu && <ContextMenu point={menu.point} label={t("Results grid")} close={closeMenu} items={[
+        { label: t("Copy value"), icon: Copy, run: () => writeClipboard(menu.cell.value ?? "NULL") },
+        { label: t("Copy row"), icon: Rows3, run: () => writeClipboard(clipboardData("plain",
+          grid.map(c => c.name), [grid.map(c => rows[menu.cell.row][c.sourceIndex])])) },
+        { label: t("Copy column name"), icon: Columns3, run: () => writeClipboard(columns[menu.cell.column]) },
+        { label: t("Copy selection"), hint: "Ctrl+C", run: copy },
+        null,
+        { label: t("View full value"), icon: Maximize2, run: () => openCell(menu.cell) },
+        { label: t("View record"), icon: Rows3, run: () => {
+          setRecord(menu.cell.row);
+          vertical.current?.showModal();
+        } },
+        ...onFilterValue ? [{ label: t("Filter by this value"), icon: Filter,
+          run: () => onFilterValue(menu.cell.column, menu.cell.value) }] : [],
+      ]} />}
       <div className="grid-tools">
         <input
           type="search"
@@ -481,9 +511,15 @@ export function ResultGrid({
             </label>
             <select
               aria-label={t("Format {0}", c.name)}
-              value={formats[c.key] ?? ""}
-              onChange={(e) => setFormats({ ...formats, [c.key]: e.target.value })}
+              value={formats[c.key] ?? "default"}
+              onChange={(e) => {
+                const next = { ...formats };
+                if (e.target.value === "default") delete next[c.key];
+                else next[c.key] = e.target.value;
+                setFormats(next);
+              }}
             >
+              <option value="default">{t("Default")} · {display === "date" ? t("Date") : display === "number" ? t("Number") : t("Original")}</option>
               <option value="">{t("Original")}</option>
               <option value="date">{t("Date")}</option>
               <option value="number">{t("Number")}</option>
@@ -506,7 +542,7 @@ export function ResultGrid({
           all.map((c) => (
             <div key={c.key}>
               <strong>{c.name}</strong>
-              <code>{rows[record][c.sourceIndex] === "" ? '""' : (rows[record][c.sourceIndex] ?? "NULL")}</code>
+              <code>{rows[record][c.sourceIndex] === "" ? '""' : (rows[record][c.sourceIndex] ?? nullLabel)}</code>
             </div>
           ))}
       </dialog>
@@ -596,6 +632,7 @@ export function ResultGrid({
             rows={rows}
             grid={grid}
             onOpenCell={openCell}
+            onMenu={(point, cell) => setMenu({ point, cell })}
             rowOffset={rowOffset}
             cellPending={cellPending}
             rowDeleted={rowDeleted}
@@ -619,7 +656,7 @@ export function ResultGrid({
         </div>
         {cell &&
           (cell.value === null || cell.value === "" ? (
-            <p className="cell-value-state">{cell.value === null ? "NULL" : t("Empty string")}</p>
+            <p className="cell-value-state">{cell.value === null ? nullLabel : t("Empty string")}</p>
           ) : (
             <CellContent key={cell.row + "-" + cell.column} value={cell.value} />
           ))}

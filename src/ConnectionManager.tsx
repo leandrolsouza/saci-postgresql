@@ -1,8 +1,9 @@
+import { PreferencesContext } from "./preferences";
 import { ProtectionFields, environmentColor, environmentLabel, type Policy } from "./protection";
 import { t } from "./i18n";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { AlertCircle, CheckCircle2, Database, Plug, Plus, ShieldCheck, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 
 export type ConnectionTarget = {
   host: string;
@@ -66,10 +67,6 @@ export function useConnectionProfiles() {
   return { profiles, loading, saving, error, change };
 }
 
-const defaultFields: ConnectionFields = {
-  host: "localhost", port: "5432", database: "postgres", user: "postgres", tls: true, password: "",
-};
-
 function connectionFields(target: ConnectionTarget): ConnectionFields {
   return { ...target, port: String(target.port), password: "" };
 }
@@ -88,6 +85,8 @@ export function ConnectionManager({
   onConnection: (request: ConnectionRequest) => Promise<void>;
 }) {
   const { profiles } = library;
+  const { host, port, database, user, tls } = useContext(PreferencesContext);
+  const defaultFields: ConnectionFields = { host, port: String(port), database, user, tls, password: "" };
   const dialog = useRef<HTMLDialogElement>(null);
   const [profileId, setProfileId] = useState(initialProfileId);
   const selectedId = profileId ?? profiles[0]?.id;

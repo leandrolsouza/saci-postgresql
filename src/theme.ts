@@ -1,13 +1,19 @@
 export type Theme = "light" | "dark";
 
+export type ThemeMode = Theme | "system";
 const storageKey = "saci.theme";
 
-export function readTheme(): Theme {
+export function readMode(): ThemeMode {
   try {
-    return localStorage.getItem(storageKey) === "dark" ? "dark" : "light";
+    const mode = localStorage.getItem(storageKey);
+    return mode === "system" || mode === "dark" ? mode : "light";
   } catch {
     return "light";
   }
+}
+
+export function readTheme(mode = readMode()): Theme {
+  return mode === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : mode;
 }
 
 export function applyTheme(theme: Theme) {
@@ -17,7 +23,7 @@ export function applyTheme(theme: Theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", background);
 }
 
-export function saveTheme(theme: Theme) {
+export function saveTheme(theme: ThemeMode) {
   try {
     localStorage.setItem(storageKey, theme);
   } catch {

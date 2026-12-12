@@ -10,9 +10,11 @@ import { t } from "./i18n";
 
 export type FormatPreferences = {
   tabWidth: number;
+  linesBetweenQueries: number;
   keywordCase: "upper" | "lower" | "preserve";
   indentStyle: "standard" | "tabularLeft" | "tabularRight";
 };
+export const formatDefaults: FormatPreferences = { tabWidth: 2, keywordCase: "upper", indentStyle: "standard", linesBetweenQueries: 1 };
 const formatKey = "saci.format";
 export function preferences(): FormatPreferences {
   try {
@@ -22,11 +24,14 @@ export function preferences(): FormatPreferences {
       ["upper", "lower", "preserve"].includes(value.keywordCase) &&
       ["standard", "tabularLeft", "tabularRight"].includes(value.indentStyle)
     )
-      return value;
+      return {
+        tabWidth: value.tabWidth, keywordCase: value.keywordCase, indentStyle: value.indentStyle,
+        linesBetweenQueries: [0, 1, 2].includes(value.linesBetweenQueries) ? value.linesBetweenQueries : formatDefaults.linesBetweenQueries,
+      };
   } catch {
     /* Fall back to defaults. */
   }
-  return { tabWidth: 2, keywordCase: "upper", indentStyle: "standard" };
+  return formatDefaults;
 }
 export function savePreferences(value: FormatPreferences) {
   localStorage.setItem(formatKey, JSON.stringify(value));

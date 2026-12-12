@@ -1,6 +1,6 @@
 [package]
 name = "saci-postgresql"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 
 [build-dependencies]
@@ -12,6 +12,7 @@ calamine = "0.40.0"
 futures-util = "0.3"
 keyring = { version = "3.6.3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 native-tls = "0.2"
+open = "5"
 postgres-native-tls = "0.5"
 regex = "1"
 rust_xlsxwriter = { version = "0.105.0", features = ["constant_memory"] }

@@ -1,7 +1,11 @@
 import { defaults, environmentColor, environmentLabel, GridContext, useProtectionDialog, type GridWork } from "./protection";
-import { BookOpen, Command as CommandIcon, ListFilter, Pin, Star } from "lucide-react";
+import { BookOpen, Command as CommandIcon, Info, Settings, ListFilter, Pin, Star } from "lucide-react";
+import { About } from "./About";
+import { AlignLeft, Copy, PenLine, PinOff, Search, SquareCheck, XCircle } from "lucide-react";
+import { ContextMenu, menuPoint, type MenuAction, type MenuPoint } from "./ContextMenu";
+import { editActions } from "./editorMenu";
 import { openSearchPanel } from "@codemirror/search";
-import { Commands, Compare, Formatting, Library, Rename, type Command } from "./Productivity";
+import { Commands, Compare, Library, Rename, type Command } from "./Productivity";
 import { formatEditor, clearDiagnostic, markError } from "./editorTools";
 import type { LibraryEntry } from "./workspaceStorage";
 import { t, language, changeLanguage } from "./i18n";
@@ -23,7 +27,9 @@ import { clampPaneSize, PaneResizeHandle } from "./PaneResizeHandle";
 import { exampleSql, sqlRange, SqlEditor, type SqlExecutionScope } from "./SqlEditor";
 import { resolveSqlDefinition } from "./sqlCompletion";
 import { TitleBar } from "./TitleBar";
-import { applyTheme, saveTheme, type Theme } from "./theme";
+import { PreferencesContext, readPreferences, storePreferences, type Preferences } from "./preferences";
+import { SettingsDialog } from "./SettingsDialog";
+import { applyTheme, readMode, readTheme, saveTheme, type ThemeMode, type Theme } from "./theme";
 import { useWorkspaceStorage, type ExpandedPane, type SavedWorkspace } from "./workspaceStorage";
 
 type Output = { result?: QueryResult; error: string; database?: string; sessionId?: number; scope?: CatalogScope };
@@ -129,9 +135,34 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   const profiles = useConnectionProfiles();
   const [locale, setLocale] = useState(language);
   const [theme, setTheme] = useState(initialTheme);
+  const [mode, setMode] = useState(readMode);
+  const [prefs, setPrefs] = useState(readPreferences);
+  const [settingsError, setSettingsError] = useState(false);
+  const gridLimits = { rows: prefs.rows, mib: prefs.mib, quick: false };
+  function changePreferences(next: Preferences) {
+    setPrefs(next);
+    try { storePreferences(next); setSettingsError(false); }
+    catch { setSettingsError(true); }
+  }
+  function changeMode(next: ThemeMode) {
+    saveTheme(next);
+    setMode(next);
+  }
+  useLayoutEffect(() => {
+    const media = matchMedia("(prefers-color-scheme: dark)");
+    function refresh() {
+      const resolved = readTheme(mode);
+      applyTheme(resolved);
+      setTheme(resolved);
+    }
+    refresh();
+    if (mode !== "system") return;
+    media.addEventListener("change", refresh);
+    return () => media.removeEventListener("change", refresh);
+  }, [mode]);
   const [sidebarOpen, setSidebarOpen] = useState(() => savedWorkspace?.sidebarOpen ?? window.matchMedia("(min-width: 601px)").matches);
   const [sidebarWidth, setSidebarWidth] = useState(() => clampPaneSize(savedWorkspace?.sidebarWidth ?? defaultSidebarWidth, sidebarSize));
-  const [workspace, setWorkspace] = useState<QueryWorkspace>(() => savedWorkspace
+  const [workspace, setWorkspace] = useState<QueryWorkspace>(() => savedWorkspace && prefs.restoreTabs
     ? {
       activeId: savedWorkspace.activeId,
       nextId: savedWorkspace.nextId,
@@ -144,7 +175,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         columnOrders: columnOrders && new Map(columnOrders),
       })),
     }
-    : { activeId: 1, nextId: 2, tabs: [newTab(1)] });
+    : { activeId: 1, nextId: 2, tabs: [newTab(1, undefined, undefined, prefs.restoreTabs ? exampleSql : "")] });
   const editors = useRef(new Map<number, EditorView>());
   const activeTab = workspace.tabs.find((tab) => tab.id === workspace.activeId)!;
   const [databases, setDatabases] = useState<DatabaseConnection[]>([]);
@@ -160,6 +191,8 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   const [historyError, setHistoryError] = useState("");
   const [objectCatalog, setObjectCatalog] = useState<ObjectCatalogView>();
   const [objectNotice, setObjectNotice] = useState("");
+  const [menu, setMenu] = useState<{ kind: "tab" | "editor"; point: MenuPoint; tabId: number }>();
+  const closeMenu = useCallback(() => setMenu(undefined), []);
   const objectRequest = useRef(0);
   const selectionChecks = useRef(new Map<number, symbol>());
   const [disconnecting, setDisconnecting] = useState<string>();
@@ -183,7 +216,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   const analyzeDialog = useRef<HTMLDialogElement>(null);
   const analyzeRequest = useRef<{ id: number; sql: string; start:number; database: DatabaseConnection } | null>(null);
   const [analyzeDatabase, setAnalyzeDatabase] = useState("");
-  const [tool,setTool] = useState<"palette"|"library"|"compare"|"format"|"tabs"|"rename"|"sessions"|"import">();
+  const [tool,setTool] = useState<"palette"|"library"|"compare"|"format"|"settings"|"tabs"|"rename"|"sessions"|"import"|"about">();
   const [library,setLibrary] = useState(savedWorkspace?.library ?? []);
   const [editing,setEditing] = useState<LibraryEntry>();
   const [imports,setImports] = useState<{ name:string; target:ConnectionTarget }[]>([]);
@@ -227,7 +260,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     connectionProfiles,
     tabs: workspace.tabs.map(({ id, title, pinned, connection, dataView, editorPercent, expandedPane, columnWidths, columnOrders }, index): Omit<SavedWorkspace["tabs"][number], "sql"> & { hidden: boolean } => ({
       id,
-      title, pinned, hidden: privateTab(workspace.tabs[index]),
+      title, pinned, hidden: !prefs.restoreTabs || privateTab(workspace.tabs[index]),
       dataView:dataView && {schema:dataView.schema,name:dataView.name},
       ...connection && ("profileId" in connection ? { profileId: connection.profileId } : { connectionTarget: connection.target }),
       editorPercent,
@@ -433,7 +466,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   }
 
   const reconnectDatabases = useEffectEvent(async () => {
-    if (!savedWorkspace || !isTauri() || restoredConnections.current) return;
+    if (!prefs.reconnect || !savedWorkspace || !isTauri() || restoredConnections.current) return;
     restoredConnections.current = true;
     const ids = connectionProfiles;
     if (!ids.length) return;
@@ -597,7 +630,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
       const session = await sessionForQuery(id, database);
       running.session = session;
       const response = await invoke<QueryResult>("execute_sql", {
-        limits:tab.limits, progress:new Channel<QueryResult["progress"]>(progress=>{
+        limits:tab.limits ?? gridLimits, progress:new Channel<QueryResult["progress"]>(progress=>{
           if(pendingTabs.current.get(id)===running) updateTab(id,{progress});
         }),
         tabId: session.tabId, connectionId: session.connectionId, sql, started, confirmation, privateTab: privateTab(tab), explain: mode === "query" ? null : mode,
@@ -884,10 +917,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   }
 
   function toggleTheme() {
-    const nextTheme = theme === "dark" ? "light" : "dark";
-    applyTheme(nextTheme);
-    setTheme(nextTheme);
-    saveTheme(nextTheme);
+    changeMode(theme === "dark" ? "light" : "dark");
   }
 
   function textOf(tab: QueryTab) {
@@ -1078,7 +1108,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     setTool("palette");
   }
   const shortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (event.isComposing || document.querySelector("dialog[open]")) return;
+    if (event.isComposing || document.querySelector("dialog[open], .context-menu")) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     let action: (() => void) | undefined;
@@ -1089,6 +1119,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
       if (key === "l") action = () => libraryDialog();
       if (key === "a") action = () => setTool("tabs");
     } else if (mod && !event.altKey) {
+      if (key === ",") action = () => setTool("settings");
       if (key === "o" && isTauri()) action = openFile;
       if (key === "s" && isTauri() && !activeTab.dataView) action = saveFile;
       if (key === "f" && !activeTab.dataView) action = find;
@@ -1128,6 +1159,21 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   }, [scope]);
   const result = activeTab.query.result;
   const statement = result?.statements[activeTab.resultIndex];
+  const tabActions: MenuAction[] = [
+    { label: t("Rename tab"), icon: PenLine, run: () => setTool("rename") },
+    { label: activeTab.pinned ? t("Unpin tab") : t("Pin tab"), icon: activeTab.pinned ? PinOff : Pin, run: pin },
+    { label: t("Duplicate tab"), icon: Copy, run: () => openCopy({
+      title: titleOf(activeTab), initialSql: textOf(activeTab), connection: activeTab.connection,
+      dataView: activeTab.dataView, privateTab: privateTab(activeTab),
+    }) },
+  ];
+  const closeActions: MenuAction[] = [
+    { label: t("Close other tabs"), icon: XCircle, run: () => void closeGroup(false),
+      disabled: !workspace.tabs.some(tab => tab !== activeTab && !tab.pinned) },
+    { label: t("Close tabs to the right"), icon: XCircle, run: () => void closeGroup(true),
+      disabled: !workspace.tabs.slice(workspace.tabs.indexOf(activeTab) + 1).some(tab => !tab.pinned) },
+    { label: t("Reopen closed tab"), hint: "Ctrl+Shift+T", run: reopen, disabled: !closedTabs.current.length },
+  ];
   const commands: Command[] = [
     { label: t("Format SQL"), hint: "Shift+Alt+F", run: format, disabled: !!activeTab.dataView },
     { label: t("Formatting preferences"), run: () => setTool("format") },
@@ -1164,22 +1210,9 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     { label: t("Toggle theme"), run: toggleTheme },
     { label: t("Query sessions"), run: () => setTool("sessions") },
     { label: t("Search tabs"), hint: "Ctrl+Shift+A", run: () => setTool("tabs") },
-    { label: t("Rename tab"), run: () => setTool("rename") },
-    { label: activeTab.pinned ? t("Unpin tab") : t("Pin tab"), run: pin },
-    {
-      label: t("Duplicate tab"),
-      run: () =>
-        openCopy({
-          title: titleOf(activeTab),
-          initialSql: textOf(activeTab),
-          connection: activeTab.connection,
-          dataView: activeTab.dataView,
-          privateTab: privateTab(activeTab),
-        }),
-    },
-    { label: t("Close other tabs"), run: () => void closeGroup(false) },
-    { label: t("Close tabs to the right"), run: () => void closeGroup(true) },
-    { label: t("Reopen closed tab"), hint: "Ctrl+Shift+T", run: reopen, disabled: !closedTabs.current.length },
+    ...tabActions, ...closeActions,
+    { label: t("Settings"), hint: "Ctrl+,", run: () => setTool("settings") },
+    { label: t("About Saci"), run: () => setTool("about") },
   ];
   function closeTool() {
     setTool(undefined);
@@ -1191,7 +1224,8 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   );
 
   return (
-    <div className="app-shell">
+    <PreferencesContext.Provider value={prefs}>
+    <div className="app-shell" style={{ zoom: prefs.scale / 100, height: `calc(100dvh / ${prefs.scale / 100})` }}>
       <TitleBar desktopWindow={desktopWindow} sidebarAction={
         <button className="sidebar-toggle" type="button" aria-label={sidebarLabel} aria-expanded={sidebarOpen}
           aria-controls="catalog-sidebar" title={sidebarLabel} onClick={() => setSidebarOpen((open) => !open)}>
@@ -1241,6 +1275,14 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         <button className="icon-button theme-toggle" type="button" aria-label={t("Dark theme")} aria-pressed={theme === "dark"}
           title={theme === "dark" ? t("Switch to light theme") : t("Switch to dark theme")} onClick={toggleTheme}>
           {theme === "dark" ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+        </button>
+        <button className="icon-button" type="button" aria-label={t("Settings")} title={t("Settings") + " · Ctrl+,"}
+          aria-haspopup="dialog" onClick={() => setTool("settings")}>
+          <Settings size={17} aria-hidden="true" />
+        </button>
+        <button className="icon-button" type="button" aria-label={t("About Saci")} title={t("About Saci")}
+          aria-haspopup="dialog" onClick={() => setTool("about")}>
+          <Info size={17} aria-hidden="true" />
         </button>
       </TitleBar>
 
@@ -1350,7 +1392,10 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                       aria-busy={tab.activity === "running"} tabIndex={tab.id === activeTab.id ? 0 : -1}
                       ref={(button) => { if (button) tabButtons.current.set(tab.id, button); else tabButtons.current.delete(tab.id); }}
                       onClick={() => selectTab(tab.id)} onDoubleClick={()=>{selectTab(tab.id);setTool("rename");}}
-                      onContextMenu={e=>{e.preventDefault();selectTab(tab.id);showCommand();}} onKeyDown={(event) => navigateTabs(event, index)}>
+                      onContextMenu={event => {
+                        selectTab(tab.id);
+                        setMenu({ kind: "tab", tabId: tab.id, point: menuPoint(event) });
+                      }} onKeyDown={(event) => navigateTabs(event, index)}>
                       {tab.activity === "running" ? <LoaderCircle className="tab-spinner" size={14} /> : tab.dataView ? <Table2 size={14} /> : <FileCode2 size={14} />}
                       {tab.pinned && <Pin size={12} aria-label={t("Pinned")}/>}
                       <span className="query-tab-text">{tabLabel}{!!changes[tab.id] && <b title={t("Unsaved grid changes")}> · {changes[tab.id]}</b>}
@@ -1435,11 +1480,11 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                               </button>
                               <div id="execution-options" className="query-options execution-options" popover="auto" ref={executionOptions}>
                                 <div className="read-options">
-                                  <label><input type="checkbox" checked={tab.limits?.quick??false} onChange={e=>updateTab(tab.id,{limits:{rows:500,mib:4,...tab.limits,quick:e.target.checked}})}/>{t("Quick preview")}</label>
+                                  <label><input type="checkbox" checked={tab.limits?.quick??false} onChange={e=>updateTab(tab.id,{limits:{...gridLimits,...tab.limits,quick:e.target.checked}})}/>{t("Quick preview")}</label>
                                   <small>{t("Simple SELECT only. The server and exports stop at the row limit.")}</small>
                                   {(["rows","mib"] as const).map(key=><label key={key}>{key==="rows"?t("Grid rows"):t("Grid MiB")}
-                                    <input type="number" min={1} max={key==="rows"?5000:16} value={tab.limits?.[key]??(key==="rows"?500:4)}
-                                      onChange={e=>updateTab(tab.id,{limits:{rows:500,mib:4,quick:false,...tab.limits,[key]:Math.min(key==="rows"?5000:16,Math.max(1,Math.trunc(+e.target.value)))}})}/>
+                                    <input type="number" min={1} max={key==="rows"?5000:16} value={tab.limits?.[key]??gridLimits[key]}
+                                      onChange={e=>updateTab(tab.id,{limits:{...gridLimits,...tab.limits,[key]:Math.min(key==="rows"?5000:16,Math.max(1,Math.trunc(+e.target.value)))}})}/>
                                   </label>)}
                                 </div>
                                 <button type="button" aria-keyshortcuts="Control+Shift+Enter Meta+Shift+Enter"
@@ -1471,6 +1516,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                   <SqlEditor snippets={tab.id===activeTab.id ? snippets : noSnippets} onCursor={(line,column)=>updateTab(tab.id,{ cursor:[line,column] })} active={tab.id === activeTab.id && expandedPane !== "output"} initialSql={tab.initialSql} theme={theme}
                     catalogScope={tabDatabase?.session} catalogRevision={tabDatabase?.catalogRevision}
                     onDocumentChange={storage.markDirty}
+                    onMenu={point => setMenu({ kind: "editor", tabId: tab.id, point })}
                     onFindObject={() => openObjectSearch(tabDatabase)}
                     onGoToDefinition={(editor) => goToDefinition(editor, tabDatabase)}
                     onReady={(view) => { if (view) editors.current.set(tab.id, view); else editors.current.delete(tab.id); }}
@@ -1535,7 +1581,25 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         {checkingClose && <div className="closing-shield" />}
         {dialog}
       </div>
+      {menu?.tabId === activeTab.id && menu.kind === "tab" &&
+        <ContextMenu label={t("Tab options")} point={menu.point} close={closeMenu} items={[
+          ...tabActions, null,
+          { label: t("Close tab"), icon: X, disabled: !!activeTab.activity || !!disconnecting, run: () => void closeTab(activeTab.id) },
+          ...closeActions,
+        ]} />}
+      {menu?.tabId === activeTab.id && menu.kind === "editor" && editor &&
+        <ContextMenu label={t("SQL editor")} point={menu.point} close={closeMenu} items={[
+          { label: editor.state.selection.main.empty ? t("Run statement") : t("Run selection"), icon: Play,
+            hint: "Ctrl+Enter", disabled: actionsDisabled, run: () => executeFromEditor("query") },
+          { label: "EXPLAIN", icon: ListTree, disabled: actionsDisabled, run: () => executeFromEditor("explain") },
+          null, ...editActions(editor, setObjectNotice), null,
+          { label: t("Find and replace"), icon: Search, hint: "Ctrl+F", run: find },
+          { label: t("Format SQL"), icon: AlignLeft, hint: "Shift+Alt+F", run: format },
+          { label: t("Validate SQL"), icon: SquareCheck, disabled: !isTauri(), run: validate },
+          { label: t("Command palette"), icon: CommandIcon, hint: "Ctrl+Shift+P", run: showCommand },
+        ]} />}
       {tool==="palette" && <Commands key={tool} title={t("Command palette")} close={closeTool} items={commands}/>}
+      {tool === "about" && <About close={closeTool} />}
       {tool==="tabs" && <Commands key={tool} title={t("Search tabs")} close={closeTool} items={workspace.tabs.map(tab=>({
         label:titleOf(tab),hint:tab.id===activeTab.id?"✓":"",run:()=>selectTab(tab.id,true)
       }))}/>}
@@ -1550,7 +1614,14 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         run:()=>setConnectionManager({initialProfileId:"",initialName:profile.name,initialTarget:profile.target})
       }))}/>}
       {tool==="rename" && <Rename title={titleOf(activeTab)} close={closeTool} save={title=>updateTab(activeTab.id,{title})}/>}
-      {tool==="format" && <Formatting close={closeTool}/>}
+      {(tool === "settings" || tool === "format") && <SettingsDialog
+        close={closeTool} initial={tool === "format" ? "format" : "general"} commands={commands}
+        mode={mode} changeMode={changeMode} changeLocale={value => setLocale(changeLanguage(value))}
+        change={changePreferences} storageError={settingsError} encrypted={encrypted}
+        changeEncrypted={loadError ? undefined : setEncrypted}
+        profiles={() => { closeTool(); setConnectionManager({}); }}
+        history={() => { closeTool(); setHistoryOpen(true); }}
+        about={() => setTool("about")} />}
       {tool==="compare" && <Compare close={closeTool} scripts={[activeTab,...workspace.tabs.filter(tab=>tab!==activeTab)].filter(tab=>!tab.dataView).map(tab=>({title:titleOf(tab),sql:textOf(tab)}))}/>}
       {tool==="library" && <Library close={closeTool} items={library} edit={editing} connected={activeConnectionLabel ?? offlineLabel} profileName={id=>profilesById.get(id)?.name ?? t("Saved profile")}
         initial={entry(activeTab.dataView ? "" : textOf(activeTab),titleOf(activeTab),activeTab.connection)}
@@ -1580,5 +1651,6 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         </form>
       </dialog>
     </div>
+    </PreferencesContext.Provider>
   );
 }

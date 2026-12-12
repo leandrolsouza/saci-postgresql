@@ -1,0 +1,38 @@
+.context-menu {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  min-width: 220px;
+  max-width: calc(100vw - 12px);
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--border-control);
+  border-radius: 11px;
+  background: var(--chrome);
+  box-shadow: 0 8px 30px var(--dialog-shadow);
+  outline: none;
+  user-select: none;
+}
+.context-menu button {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 16px 1fr auto;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  outline-offset: -2px;
+}
+.context-menu :is(svg, kbd) { color: var(--muted); }
+.context-menu kbd { font: inherit; font-size: 12px; margin-left: 20px; }
+.context-menu button:disabled { opacity: .52; }
+.context-menu button:enabled:is(:hover, :focus-visible) { color: var(--accent); background: var(--selected); }
+.context-menu button:enabled:is(:hover, :focus-visible) svg { color: inherit; }
+.context-menu [role="separator"] { height: 1px; background: var(--line); margin: 4px 6px; }

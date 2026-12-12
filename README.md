@@ -12,7 +12,7 @@ English is the default language. Choose **Português** or **English** next to th
 
 ## Windows x64
 
-Download the **setup.exe** installer from the [latest release](https://github.com/leandrolsouza/saci-postgresql/releases/latest). Windows may display an unknown publisher warning because the installer lacks an Authenticode certificate. Saci checks GitHub for updates before restoring tabs. Choose **Install** to download, verify the Tauri signature and close Saci for installation, or **Later** to continue. Offline startup is supported.
+Download the **setup.exe** installer from the [latest release](https://github.com/leandrolsouza/saci-postgresql/releases/latest). Windows may display an unknown publisher warning because the installer lacks an Authenticode certificate. Saci checks GitHub for updates before restoring tabs. Choose **Install now** to download, verify the Tauri signature and close Saci for installation, or **Later** to continue. Offline startup is supported.
 
 See the [release guide](RELEASING.md) for versioning and signing.
 
@@ -45,6 +45,17 @@ npm run tauri dev
 3. Read the output in **Results**. For multiple outputs, switch between **Result 1**, **Result 2**, and subsequent tabs. **More** lists tabs that do not fit. With a result tab focused, use the left and right arrow keys to switch outputs.
 
 Use the moon or sun button in the top bar to switch themes. Saci remembers your choice.
+
+## Settings
+
+Click the gear in the top bar or press **Ctrl+,** (**⌘+,** on macOS). Search by setting name or keyboard shortcut. Saci saves changes on this device.
+
+- In **General**, choose your language and whether to restore tabs and reconnect profiles on startup. If you turn off tab restoration, save your SQL to the library or a file before closing Saci.
+- In **Appearance**, choose light, dark or system theme and adjust interface scale. **SQL editor** controls typing preferences and **SQL formatting** sets the rules applied with **Shift+Alt+F**.
+- **Results** sets grid limits and display formats. Per-tab limits take precedence. **Connections** sets defaults for new connections.
+- In **Privacy**, manage workspace encryption and history retention. On Windows, **Updates** lets you toggle startup checks or use **Check now** to check for a release. Installation runs before tab restoration.
+
+**Restore defaults** asks for confirmation and preserves profiles, encryption, history and open tabs.
 
 ## Connections and profiles
 

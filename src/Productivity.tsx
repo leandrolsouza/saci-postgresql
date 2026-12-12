@@ -2,7 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, Star, X } from "lucide-react";
 import { t } from "./i18n";
-import { preferences, savePreferences, type FormatPreferences } from "./editorTools";
+import { type FormatPreferences } from "./editorTools";
 import type { LibraryEntry } from "./workspaceStorage";
 
 export function DiagnosticCopy({ text }: { text: string }) {
@@ -103,10 +103,9 @@ export function Commands({ title, close, items }: { title: string; close: () => 
   );
 }
 
-export function Formatting({ close }: { close: () => void }) {
-  const [style, setStyle] = useState(preferences);
+export function Formatting({ style, setStyle }: { style: FormatPreferences; setStyle: (value: FormatPreferences) => void }) {
   return (
-    <Modal title={t("Formatting preferences")} close={close}>
+    <>
       <label>
         {t("Indentation")}
         <select value={style.tabWidth} onChange={(e) => setStyle({ ...style, tabWidth: Number(e.target.value) })}>
@@ -137,16 +136,13 @@ export function Formatting({ close }: { close: () => void }) {
           <option value="tabularRight">{t("Tabular right")}</option>
         </select>
       </label>
-      <button
-        className="button button-primary"
-        onClick={() => {
-          savePreferences(style);
-          close();
-        }}
-      >
-        {t("Save")}
-      </button>
-    </Modal>
+      <label>
+        {t("Blank lines between statements")}
+        <select value={style.linesBetweenQueries} onChange={e => setStyle({ ...style, linesBetweenQueries: Number(e.target.value) })}>
+          {[0, 1, 2].map(n => <option key={n}>{n}</option>)}
+        </select>
+      </label>
+    </>
   );
 }
 

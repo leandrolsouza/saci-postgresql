@@ -49,7 +49,10 @@ export function ExplorerDatabase({ target, profileName, profileColor, active, bu
   return (
     <div className="explorer-database" role="group" aria-label={databaseLabel}
       style={{ "--connection-anchor": `--connection-menu-${menuId.replace(/[^\w-]/g, "")}` } as CSSProperties}>
-      <div className="explorer-connection" data-active={active}>
+      <div className="explorer-connection" data-active={active} onContextMenu={event => {
+        event.preventDefault();
+        menu.current?.showPopover();
+      }}>
         <button className="icon-button database-disclosure" type="button" aria-controls={treeId} aria-expanded={open}
           aria-label={`${open ? t("Collapse") : t("Expand")} ${databaseLabel}`} onClick={() => setOpen(!open)}>
           <ChevronRight size={13} aria-hidden="true" />

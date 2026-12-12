@@ -2,19 +2,21 @@ import { editorAssistance, clearDiagnostic } from "./editorTools";
 import type { LibraryEntry } from "./workspaceStorage";
 import { placeholder } from "@codemirror/view";
 import { t, language } from "./i18n";
-import { acceptCompletion, closeCompletion } from "@codemirror/autocomplete";
+import { acceptCompletion, autocompletion, closeCompletion } from "@codemirror/autocomplete";
 import { PostgreSQL } from "@codemirror/lang-sql";
-import { syntaxHighlighting } from "@codemirror/language";
+import { PreferencesContext } from "./preferences";
+import { indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { editorPhrases } from "./pt-BR";
 import { Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
 import { basicSetup } from "codemirror";
-import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { CatalogScope } from "./catalog";
 import { createSqlCompletion, sqlKeywordCompletion } from "./sqlCompletion";
 import { statementAtCursor } from "./sqlStatement";
 import type { Theme } from "./theme";
+import { menuPoint, type MenuPoint } from "./ContextMenu";
 
 const darkEditorTheme = EditorView.theme({}, { dark: true });
 
@@ -41,7 +43,8 @@ export function sqlRange(view: EditorView, scope: SqlExecutionScope = "statement
   return {sql:statement ? sql.slice(statement.from, statement.to) : "", start:statement?.from ?? 0};
 }
 
-export function SqlEditor({ snippets, onCursor, onReady, onRun, onDocumentChange, onFindObject, onGoToDefinition, active, initialSql, theme, catalogScope, catalogRevision }: {
+export function SqlEditor({ snippets, onCursor, onReady, onRun, onMenu, onDocumentChange, onFindObject, onGoToDefinition, active, initialSql, theme, catalogScope, catalogRevision }: {
+  onMenu: (point: MenuPoint) => void;
   onReady: (view: EditorView | null) => void;
   onRun: (range: ReturnType<typeof sqlRange>) => void;
   snippets: LibraryEntry[];
@@ -57,6 +60,8 @@ export function SqlEditor({ snippets, onCursor, onReady, onRun, onDocumentChange
 }) {
   const mount = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView>(null);
+  const { size, font, wrap, suggest, indent } = useContext(PreferencesContext);
+  const options = useRef(new Compartment()).current;
   const completion = useRef(new Compartment()).current;
   const locale = language();
   const localization = useRef(new Compartment()).current;
@@ -75,6 +80,7 @@ export function SqlEditor({ snippets, onCursor, onReady, onRun, onDocumentChange
       doc: initialSql,
       extensions: [
         basicSetup,
+        options.of([]),
         PostgreSQL.extension,
         syntaxHighlighting(classHighlighter),
         appearance.of(readTheme() === "dark" ? darkEditorTheme : []),
@@ -120,7 +126,20 @@ export function SqlEditor({ snippets, onCursor, onReady, onRun, onDocumentChange
       editor.current = null;
       ready(null);
     };
-  }, [appearance, completion, initialSql, localization]);
+  }, [appearance, completion, initialSql, localization, options]);
+
+  useEffect(() => {
+    const view = editor.current;
+    if (!view) return;
+    closeCompletion(view);
+    view.dispatch({ effects: options.reconfigure([
+      EditorState.tabSize.of(indent),
+      indentUnit.of(" ".repeat(indent)),
+      wrap ? EditorView.lineWrapping : [],
+      autocompletion({ activateOnTyping: suggest }),
+    ]) });
+    view.requestMeasure();
+  }, [options, indent, wrap, suggest, font, size]);
 
   useEffect(() => {
     editor.current?.dispatch({ effects: localization.reconfigure([
@@ -151,6 +170,19 @@ export function SqlEditor({ snippets, onCursor, onReady, onRun, onDocumentChange
     else closeCompletion(view);
   }, [active]);
 
-  return <div className="editor" ref={mount} />;
+  return <div className="editor" ref={mount} style={{ "--editor-size": size + "px", "--editor-font": font + ", monospace" } as React.CSSProperties}
+    onMouseDown={event => {
+      if (event.button === 2 && !(event.target as Element).closest(".cm-panels")) event.preventDefault();
+    }}
+    onContextMenu={event => {
+      const view = editor.current;
+      if (!view || !active || (event.target as Element).closest(".cm-panels")) return;
+      closeCompletion(view);
+      view.focus();
+      if (event.button === 2 && view.state.selection.main.empty) {
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (pos !== null) view.dispatch({ selection: { anchor: pos } });
+      }
+      onMenu(menuPoint(event, view.contentDOM));
+    }} />;
 }
-

@@ -1,7 +1,7 @@
 {
   "name": "saci-postgresql",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.0",
+    "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-sql": "^6.8.0",
     "@codemirror/language": "^6.12.0",
     "@codemirror/lint": "^6.9.8",

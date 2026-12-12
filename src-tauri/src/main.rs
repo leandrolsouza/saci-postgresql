@@ -14,18 +14,19 @@ mod storage;
 mod tools;
 mod workspace;
 
-#[tauri::command]
-async fn check_for_updates(app: tauri::AppHandle) {
-    #[cfg(windows)]
-    if !cfg!(debug_assertions) {
-        updater::check(app).await;
-    }
-    #[cfg(not(windows))]
-    let _ = app;
-}
-
-#[cfg(windows)]
 mod updater;
+
+#[tauri::command]
+fn open_project_link(url: String) -> Result<(), ()> {
+    match url.as_str() {
+        "https://github.com/leandrolsouza/saci-postgresql"
+        | "https://github.com/leandrolsouza/saci-postgresql/releases"
+        | "https://github.com/leandrolsouza/saci-postgresql/issues/new" => {
+            open::that_detached(url).map_err(|_| ())
+        }
+        _ => Err(()),
+    }
+}
 
 fn main() {
     let context = tauri::generate_context!();
@@ -47,6 +48,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(database::Session::default())
+        .manage(updater::PendingUpdate::default())
         .setup(|app| {
             #[cfg(windows)]
             app.handle()
@@ -58,7 +60,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            check_for_updates,
+            open_project_link,
+            updater::check_for_updates,
+            updater::install_update,
             i18n::set_language,
             database::connect,
             database::connect_query_tab,

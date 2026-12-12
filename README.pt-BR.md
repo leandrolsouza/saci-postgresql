@@ -12,7 +12,7 @@ O Saci abre em inglês por padrão. Na barra superior, ao lado do botão de tema
 
 ## Windows x64
 
-Baixe o instalador **setup.exe** da [última versão](https://github.com/leandrolsouza/saci-postgresql/releases/latest). O Windows pode avisar que o fornecedor é desconhecido porque o instalador não possui certificado Authenticode. O Saci busca atualizações no GitHub antes de restaurar as abas. Escolha **Instalar** para baixar, verificar a assinatura do Tauri e fechar o Saci para a instalação ou **Mais tarde** para continuar. O aplicativo também abre sem internet.
+Baixe o instalador **setup.exe** da [última versão](https://github.com/leandrolsouza/saci-postgresql/releases/latest). O Windows pode avisar que o fornecedor é desconhecido porque o instalador não possui certificado Authenticode. O Saci busca atualizações no GitHub antes de restaurar as abas. Escolha **Instalar agora** para baixar, verificar a assinatura do Tauri e fechar o Saci para a instalação ou **Mais tarde** para continuar. O aplicativo também abre sem internet.
 
 Consulte o [guia de publicação](RELEASING.md) para versionamento e assinatura.
 
@@ -45,6 +45,17 @@ npm run tauri dev
 3. Leia o resultado na grade. Quando a execução retorna várias saídas, use as abas **Resultado 1**, **Resultado 2** e seguintes no painel **Resultados**. As abas que não couberem ficam em **Mais**. Use as setas esquerda e direita com uma aba de resultado em foco para alternar entre as saídas.
 
 Use o botão de lua ou sol na barra superior para alternar entre os temas claro e escuro. O Saci restaura o último tema escolhido ao reabrir.
+
+## Configurações
+
+Clique na engrenagem da barra superior ou pressione **Ctrl+,** (**⌘+,** no macOS). Pesquise pelo nome da opção ou pelo atalho. O Saci salva as alterações neste dispositivo.
+
+- Em **Geral**, escolha o idioma e defina se o Saci deve restaurar abas e reconectar perfis ao iniciar. Se desativar a restauração, salve seu SQL na biblioteca ou em arquivo antes de fechar.
+- Em **Aparência**, escolha o tema claro, escuro ou do sistema e ajuste o tamanho da interface. **Editor SQL** controla a digitação e **Formatação SQL** define as regras aplicadas com **Shift+Alt+F**.
+- **Resultados** define os limites da grade e a apresentação dos valores. Os limites definidos na aba têm prioridade. **Conexões** define os valores iniciais de novas conexões.
+- Em **Privacidade**, gerencie a criptografia das abas e a retenção do histórico. Em **Atualizações**, no Windows, escolha se o Saci deve verificar ao iniciar ou consulte a versão disponível com **Verificar agora**. A instalação ocorre antes da restauração das abas.
+
+**Restaurar padrões** pede confirmação e preserva os perfis, a criptografia, o histórico e as abas abertas.
 
 ## Conexões e perfis
 
