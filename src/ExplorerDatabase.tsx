@@ -8,7 +8,7 @@ import type { CatalogRelation, CatalogScope, RelationTarget } from "./catalog";
 import type { ConnectionTarget, ProfileColor } from "./ConnectionManager";
 
 import {Administration} from "./Admin";
-export function ExplorerDatabase({ revision, current, recent, favorites, toggleFavorite, target, profileName, profileColor, profileStar, active, busy, disconnecting, visible, onActivate, onNewQuery, onOpenRelation, onShowRelation, onRefresh, onDisconnect, scope }: ExplorerObjects & {
+export function ExplorerDatabase({ compareSchema, revision, current, recent, favorites, toggleFavorite, target, profileName, profileColor, profileStar, active, busy, disconnecting, visible, onActivate, onNewQuery, onOpenRelation, onShowRelation, onRefresh, onDisconnect, scope }: ExplorerObjects & {
   revision: number;
   target: ConnectionTarget;
   profileName: string | null;
@@ -100,7 +100,7 @@ export function ExplorerDatabase({ revision, current, recent, favorites, toggleF
       </div>
       {error && <div className="error" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
       <div className="explorer-database-tree" id={treeId} hidden={!expanded}>
-        {expandedAt === collapse && <CatalogExplorer scope={scope} revision={revision} current={current} recent={recent}
+        {expandedAt === collapse && <CatalogExplorer compareSchema={compareSchema} scope={scope} revision={revision} current={current} recent={recent}
           favorites={favorites ?? temporary} toggleFavorite={favorites ? toggleFavorite : item => setTemporary(items => {
             const rest = items.filter(entry => entry.schema !== item.schema || entry.name !== item.name);
             return rest.length === items.length ? [...items, item] : rest;

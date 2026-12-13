@@ -12,6 +12,38 @@ test.beforeEach(async ({ page }) => {
   await page.locator(".cm-content").click();
 });
 
+test("interface zoom keeps editor focus, persists and respects limits", async ({ page }) => {
+  const shell = page.locator(".app-shell");
+  await page.keyboard.press("Control+=");
+  await expect(shell).toHaveCSS("zoom", "1.1");
+  await expect(page.locator(".cm-content")).toBeFocused();
+  const controls = page.getByRole("group", { name: "Interface scale" });
+  await controls.getByRole("button", { name: "Zoom in" }).click();
+  await expect(shell).toHaveCSS("zoom", "1.2");
+  await controls.getByRole("button", { name: "Zoom out" }).click();
+  await controls.getByRole("button", { name: "110% · Reset zoom" }).click();
+  await expect(shell).toHaveCSS("zoom", "1");
+  await page.keyboard.press("Control+=");
+  await page.keyboard.press("Control+NumpadAdd");
+  await page.reload();
+  await expect(shell).toHaveCSS("zoom", "1.2");
+  await command(page, "Zoom out");
+  await expect(shell).toHaveCSS("zoom", "1.1");
+  await page.keyboard.press("Control+,");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Appearance" }).click();
+  const scale = dialog.getByLabel("Interface scale");
+  await scale.selectOption("150");
+  await page.keyboard.press("Control+=");
+  await expect(scale).toHaveValue("150");
+  await scale.selectOption("70");
+  await page.keyboard.press("Control+-");
+  await expect(scale).toHaveValue("70");
+  await page.keyboard.press("Control+0");
+  await expect(scale).toHaveValue("100");
+  await expect(shell).toHaveCSS("zoom", "1");
+});
+
 test("format selection, compare and search with the keyboard", async ({ page }) => {
   await page.keyboard.press("Control+a");
   await page.keyboard.insertText("select 1;\nselect 2 from test;");

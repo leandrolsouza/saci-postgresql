@@ -50,6 +50,8 @@ Escolha o tema em **Configurações → Aparência**. O Saci restaura o último 
 
 Clique na engrenagem da barra superior ou pressione **Ctrl+,** (**⌘+,** no macOS). Pesquise pelo nome da opção ou pelo atalho. O Saci salva as alterações neste dispositivo.
 
+Use **Ctrl++** ou **Ctrl+=** para aumentar o zoom, **Ctrl+-** para diminuir e **Ctrl+0** para voltar a 100%. No macOS, use **⌘** no lugar de Ctrl. O zoom vale para toda a interface e fica salvo em **Aparência → Tamanho da interface**.
+
 - Em **Geral**, escolha o idioma e defina se o Saci deve restaurar abas e reconectar perfis ao iniciar. Se desativar a restauração, salve seu SQL na biblioteca ou em arquivo antes de fechar.
 - Em **Aparência**, escolha o tema claro, escuro ou do sistema e ajuste o tamanho da interface. **Editor SQL** controla a digitação e **Formatação SQL** define as regras aplicadas com **Shift+Alt+F**.
 - **Resultados** define os limites da grade e a apresentação dos valores. Os limites definidos na aba têm prioridade. **Conexões** define os valores iniciais de novas conexões.
@@ -78,6 +80,29 @@ No aplicativo desktop, abra **Configurações → Saci AI**. Selecione Ollama, L
 Para reutilizar uma conexão, preencha o formulário em **Nova conexão**, clique em **Salvar como perfil** e dê um nome. Use **Testar conexão** para validar os dados atuais, inclusive durante a edição de um perfil. Depois, escolha **Salvar e conectar** para salvar o perfil e selecioná-lo no editor, ou **Salvar perfil** para apenas guardar os dados. Se o banco estiver indisponível após salvar, o perfil continua disponível para tentar conectar novamente. O topo da tela **Conexões** identifica o banco ativo, e a lista **Perfis salvos** mostra quais perfis estão conectados.
 
 O arquivo local `connection-profiles.json` guarda os dados da conexão. O Saci guarda as senhas no Gerenciador de Credenciais do Windows, no Acesso às Chaves do macOS ou em um serviço compatível com Secret Service no Linux. No Linux, o serviço precisa estar disponível na sessão de desktop. A compilação do backend usa a biblioteca de desenvolvimento do D-Bus.
+
+## Comparação de schemas
+
+No aplicativo desktop, conecte os bancos e escolha **Comparar schemas** na barra superior, na paleta de comandos ou no menu de um schema no Explorador. Escolha a origem (estrutura desejada) e o destino (banco que receberá o script). É possível comparar dois schemas da mesma conexão. **Inverter lados** troca a direção e descarta o resultado anterior.
+
+1. Use **Comparar** para ler a estrutura confirmada em cada banco. A aba mostra tabelas, colunas, chaves, constraints, índices, views e sequências. Os filtros mudam apenas o que aparece na lista. A seleção continua valendo para todos os filtros.
+2. Revise o DDL lado a lado e as dependências. Remoções e conversões potencialmente destrutivas começam desmarcadas. Quando uma coluna nova tem uma única candidata à renomeação com definição equivalente, selecione a linha e confirme **Usar RENAME COLUMN** se for a mesma coluna.
+3. Confira **SQL de sincronização**. Uma dependência obrigatória ausente bloqueia a geração. **Exportar SQL** salva um arquivo e **Abrir no editor SQL** cria uma aba vinculada ao destino. Nenhuma dessas ações executa a migração.
+4. Para executar diretamente, clique em **Sincronizar**, confira o destino, as remoções e o SQL, digite o nome exato do banco de destino e escolha **Aplicar alterações**. O aplicativo exige essa confirmação em todos os ambientes. Conexões somente leitura permitem revisar e exportar o script.
+
+O Saci relê os catálogos, verifica o plano e aplica as instruções selecionadas em uma transação exclusiva em outra sessão. A sincronização respeita os limites de sessões e de tempo por instrução da conexão e espera até cinco segundos por bloqueio. Se a estrutura comparada mudar antes da validação, refaça a comparação. Evite alterações estruturais concorrentes durante a execução.
+
+O progresso conta instruções executadas. As alterações só são confirmadas no commit. Em caso de erro, o Saci tenta reverter a transação inteira. Se houver perda de conexão ou o resultado do commit for incerto, compare novamente antes de repetir. Após o commit, o Saci atualiza o Explorador e compara os schemas de novo. Diferenças desmarcadas ou que exigem revisão manual podem permanecer.
+
+Os catálogos são lidos em transações separadas. Repita a comparação se o catálogo mudar. O recurso ignora dados, valores atuais das sequências, comentários, permissões, proprietários, tablespaces e ordem das colunas. As opções permitem ignorar nomes de índices e constraints equivalentes. Objetos complexos, como partições e tipos personalizados, podem exigir revisão manual. Funções, triggers e políticas de acesso não são sincronizadas. Revise referências externas, dependências, conversões de tipo, bloqueios e compatibilidade das views antes de executar o script inteiro em uma sessão sem transação aberta. Teste primeiro em desenvolvimento.
+
+### Snapshots, comparações salvas e Saci AI
+
+Em **Origem** ou **Destino**, use o disquete para salvar a estrutura atual em um arquivo `.sacischema` e a pasta para abrir um arquivo. Compare dois arquivos sem conectar um banco ou combine um arquivo com uma conexão. O formato JSON versionado (até 32 MiB) permite revisão no Git. Cada arquivo contém metadados do schema, sem linhas de tabelas ou credenciais de conexão. Revise as definições de views e valores padrão antes de compartilhar, pois podem conter informações sensíveis. Arquivos não substituem backups. Revise o SQL de arquivos antes de executá-lo. A exportação continua disponível e o editor exige destino conectado. A sincronização direta exige conexões ativas nos dois lados.
+
+Com dois schemas conectados em modo não privado, escolha **Salvar comparação** e dê um nome. O Saci guarda localmente a direção, os nomes dos schemas, identificadores derivados das conexões e as opções. Não guarda senhas, SQL, resultados ou alterações selecionadas nessa configuração. Reconecte os bancos e escolha o nome em **Comparações salvas** para restaurar, atualizar ou excluir. Clique em **Comparar** para consultar os catálogos atuais.
+
+Nos resultados, **Saci AI** explica diferenças, avalia riscos, sugere renomeações e propõe o preenchimento de colunas obrigatórias. Escolha o objeto em foco, as alterações selecionadas ou todas as diferenças. Inspecione **Mensagem para o provedor** antes de enviar. O recurso usa o provedor do destino, depois o da origem ou o padrão. Respeita as permissões de metadados de ambas as conexões. Arquivos exigem provedor local e o uso de nuvem exige autorização nos dois lados. A análise não executa sugestões nem altera o script.
 
 ## Explorador e editor SQL
 

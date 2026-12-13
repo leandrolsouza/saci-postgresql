@@ -151,7 +151,7 @@ test("settings remain accessible at maximum scale on the smallest window", async
   await settings.click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Aparência" }).click();
-  await dialog.getByLabel("Tamanho da interface").selectOption("120");
+  await dialog.getByLabel("Tamanho da interface").selectOption("150");
   await page.keyboard.press("Escape");
   await expect(settings).toBeInViewport({ ratio: 1 });
   await settings.click();

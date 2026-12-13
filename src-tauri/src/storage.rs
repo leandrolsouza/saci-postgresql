@@ -14,9 +14,19 @@ pub(crate) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, S
 }
 
 pub(crate) fn write_json<T: Serialize>(dir: &Path, file: &str, value: &T) -> Result<(), String> {
+    write_atomic(dir, file, |temp| {
+        serde_json::to_writer(temp, value).map_err(|e| e.to_string())
+    })
+}
+
+pub(crate) fn write_atomic(
+    dir: &Path,
+    file: &str,
+    write: impl FnOnce(&mut NamedTempFile) -> Result<(), String>,
+) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     let mut temp = NamedTempFile::new_in(dir).map_err(|error| error.to_string())?;
-    serde_json::to_writer(&mut temp, value).map_err(|error| error.to_string())?;
+    write(&mut temp)?;
     temp.as_file()
         .sync_all()
         .map_err(|error| error.to_string())?;

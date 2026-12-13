@@ -11,6 +11,7 @@ mod policy;
 mod profiles;
 mod query_history;
 mod relation_data;
+mod schema_compare;
 mod storage;
 mod tools;
 mod workspace;
@@ -104,6 +105,10 @@ fn main() {
             profiles::connect_profile,
             profiles::test_connection,
             catalog::list_schemas,
+            schema_compare::compare_schemas,
+            schema_compare::files::save_schema_snapshot,
+            schema_compare::files::open_schema_snapshot,
+            schema_compare::sync::synchronize_schema,
             catalog::list_relations,
             catalog::list_columns,
             catalog::search_columns,

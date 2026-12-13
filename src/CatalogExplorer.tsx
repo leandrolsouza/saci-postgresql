@@ -1,3 +1,4 @@
+import { ContextMenu, menuPoint, type MenuPoint } from "./ContextMenu";
 import {ExtraObjects,TableActions} from "./TableActions";
 import { t } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
@@ -8,6 +9,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { relationTypes, type CatalogRelation, type CatalogScope, type RelationDetails, type Relation, type RelationTarget, type Schema } from "./catalog";
 
 export type ExplorerObjects = {
+  compareSchema?: (name:string)=>void;
   favorites?: RelationTarget[];
   current?: RelationTarget;
   recent: RelationTarget[];
@@ -53,7 +55,7 @@ function Branch({ name, title = name, icon, children, openData, showDetails,acti
   children: ReactNode;
   openData?: () => void;
   showDetails?: () => void;
-  actions?:()=>void;
+  actions?:(event:React.MouseEvent<HTMLElement>)=>void;
   target?: RelationTarget;
 }) {
   const objects = useContext(Objects)!;
@@ -61,13 +63,13 @@ function Branch({ name, title = name, icon, children, openData, showDetails,acti
   const [open, setOpen] = useState(false);
   return (
     <li>
-      <div className="catalog-node-row" data-current={target && same(objects.current, target)} onContextMenu={actions?e=>{e.preventDefault();actions()}:undefined}>
+      <div className="catalog-node-row" data-current={target && same(objects.current, target)} onContextMenu={actions?e=>{e.preventDefault();actions(e)}:undefined}>
         <button className="catalog-node" type="button" aria-expanded={open} title={title}
           onClick={(event) => { if (!openData || event.detail < 2) setOpen(!open); }}
           onDoubleClick={openData}
-          onKeyDown={openData ? (event) => {
-            if(event.shiftKey&&event.key==="F10"){event.preventDefault();actions?.();return}
-            if (event.key !== "Enter") return;
+          onKeyDown={openData || actions ? (event) => {
+            if(event.shiftKey&&event.key==="F10"){event.preventDefault();event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(".catalog-actions")?.click();return}
+            if (!openData || event.key !== "Enter") return;
             event.preventDefault();
             openData();
           } : undefined}>
@@ -77,7 +79,7 @@ function Branch({ name, title = name, icon, children, openData, showDetails,acti
         {target && <button type="button" className="icon-button catalog-details-button catalog-star"
           aria-pressed={!!starred} title={t("Favorite")} aria-label={t("Favorite") + " · " + name}
           onClick={() => objects.toggleFavorite(target)}><Star size={13} fill={starred ? "currentColor" : "none"} /></button>}
-        {actions&&<button type="button" className="icon-button catalog-details-button" aria-label={t("Actions for {0}",name)} onClick={actions}>⋯</button>}
+        {actions&&<button type="button" className="icon-button catalog-details-button catalog-actions" aria-label={t("Actions for {0}",name)} onClick={actions}>⋯</button>}
         {showDetails && <button className="icon-button catalog-details-button" type="button"
           aria-label={t("Details for {0}", name)} aria-haspopup="dialog" title={t("Details and DDL")} onClick={showDetails}>
           <Info size={14} aria-hidden="true" />
@@ -160,13 +162,17 @@ function SchemaRelations({ schema }: { schema: Schema }) {
 }
 
 function SchemaList() {
+  const compare = useContext(Objects)?.compareSchema;
+  const [menu,setMenu] = useState<{point: MenuPoint; name:string}>();
   const data = useCatalog<Schema[]>("list_schemas");
   return (
     <CatalogContent data={data} empty={t("No schemas available.")}>
       {(schemas) => (
         <ul className="catalog-list" aria-label="Schemas">
+          {menu && compare && <ContextMenu point={menu.point} label={menu.name} close={()=>setMenu(undefined)}
+            items={[{label:t("Compare schemas"),run:()=>compare(menu.name)}]}/>}
           {schemas.map((schema) => (
-            <Branch key={schema.oid} name={schema.name} icon={<Folder size={15} aria-hidden="true" />}>
+            <Branch key={schema.oid} actions={compare && !schema.name.startsWith("pg_") && schema.name!=="information_schema" ? event=>setMenu({point:menuPoint(event),name:schema.name}):undefined} name={schema.name} icon={<Folder size={15} aria-hidden="true" />}>
               <SchemaRelations schema={schema} />
             </Branch>
           ))}

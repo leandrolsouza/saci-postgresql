@@ -50,6 +50,8 @@ Choose a theme in **Settings → Appearance**. Saci remembers your choice.
 
 Click the gear in the top bar or press **Ctrl+,** (**⌘+,** on macOS). Search by setting name or keyboard shortcut. Saci saves changes on this device.
 
+Use **Ctrl++** or **Ctrl+=** to zoom in, **Ctrl+-** to zoom out and **Ctrl+0** to reset to 100%. On macOS use **⌘** instead of Ctrl. Zoom applies to the entire interface and is saved under **Appearance → Interface scale**.
+
 - In **General**, choose your language and whether to restore tabs and reconnect profiles on startup. If you turn off tab restoration, save your SQL to the library or a file before closing Saci.
 - In **Appearance**, choose light, dark or system theme and adjust interface scale. **SQL editor** controls typing preferences and **SQL formatting** sets the rules applied with **Shift+Alt+F**.
 - **Results** sets grid limits and display formats. Per-tab limits take precedence. **Connections** sets defaults for new connections.
@@ -78,6 +80,29 @@ In the desktop app, open **Settings → Saci AI**. Choose Ollama, LM Studio, Ope
 Fill out **New connection**, choose **Save as profile**, and enter a name. **Test connection** checks the current settings, including edits to existing profiles. Choose **Save and connect** to select the profile in the editor or **Save profile** to store it for later. If the database is unavailable after saving, you can retry with the saved profile. **Connections** shows the active database at the top and marks connected profiles under **Saved profiles**.
 
 Saci stores connection settings in `connection-profiles.json` and passwords in Windows Credential Manager, macOS Keychain, or a Secret Service provider on Linux. Linux requires the service in the desktop session and D-Bus development libraries to build the backend.
+
+## Schema comparison
+
+In the desktop app, connect your databases and choose **Compare schemas** in the top bar, command palette or a schema's Explorer menu. Select the source (desired structure) and destination (where the script will run). Both schemas can share a connection. **Swap sides** reverses the direction and clears the previous comparison.
+
+1. Choose **Compare** to read the committed structure of each database. The tab lists tables, columns, keys, constraints, indexes, views and sequences. Filters only change the visible rows. Selections apply across filters.
+2. Review definitions side by side and inspect dependencies. Removals and potentially destructive conversions start unchecked. When a new column has one matching rename candidate, select its row and confirm **Use RENAME COLUMN** if they represent the same column.
+3. Check **Migration SQL**. Missing prerequisites block generation. **Export SQL** saves a file and **Open in SQL editor** creates a tab connected to the destination. Neither action executes the migration.
+4. To run the migration directly, choose **Synchronize**, review the destination, removals and SQL, type the exact destination database name and choose **Apply changes**. The app requires this confirmation in every environment. Read-only connections still allow review and export.
+
+Saci rereads the catalogs, verifies the plan and applies the selected statements in one transaction on a dedicated session. It respects the connection's session and statement timeout limits and waits up to five seconds per lock. Compare again if the structure changed before validation. Avoid concurrent schema changes during execution.
+
+Progress counts executed statements. Changes take effect at commit. If a statement fails, Saci attempts to roll back the entire transaction. If the connection drops or the commit outcome is uncertain, compare again before retrying. After commit, Saci refreshes Explorer and compares the schemas again. Unselected differences and items requiring manual review may remain.
+
+Catalogs are read in separate transactions. Compare again if the catalog changes. The comparison ignores data, sequence counters, comments, privileges, ownership, tablespaces and column order. Options let you ignore names of equivalent constraints and indexes. Complex objects such as partitions and custom types may require manual review. Functions, triggers and access policies are outside the migration scope. Check external references, dependencies, casts, locks and view compatibility before running the entire script in a session without an open transaction. Test in development first.
+
+### Snapshots, saved comparisons and Saci AI
+
+Under **Source** or **Destination**, use the disk icon to save the current structure to a `.sacischema` file or the folder icon to open a file. Compare two files offline or combine one file with a database connection. Versioned JSON (up to 32 MiB) supports Git review. Snapshots contain schema metadata without table rows or connection credentials. Inspect views and defaults for sensitive literals before sharing. Keep separate database backups. Review SQL from files before running it. Export remains available and opening in the editor requires a connected destination. Direct synchronization requires live connections on both sides.
+
+With two connected schemas in non-private mode, choose **Save comparison** and enter a name. Saci saves the direction, schema names, connection fingerprints and options locally. This preset excludes passwords, SQL, results and selected changes. Reconnect the databases and choose a name under **Saved comparisons** to restore, update or delete it. Choose **Compare** to read the current catalogs.
+
+In the results, **Saci AI** can explain differences, assess risk, identify potential renames and suggest backfills. Choose the focused object, the selected changes or all differences. Inspect **Message to provider** before sending. The destination's provider takes precedence, followed by the source's provider or the default. Both connections' metadata permissions apply. Files require a local provider and cloud use requires permission on both sides. Analysis never executes suggestions or changes the script.
 
 ## Explorer and SQL editor
 

@@ -18,7 +18,11 @@ pub(crate) async fn choose(
         .add_filter(ext, &[ext]);
     if save {
         dialog
-            .set_file_name(format!("query.{ext}"))
+            .set_file_name(if ext == "sacischema" {
+                "schema.sacischema".into()
+            } else {
+                format!("query.{ext}")
+            })
             .save_file(move |choice| {
                 let _ = send.send(choice);
             });

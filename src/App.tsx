@@ -1,9 +1,10 @@
 import { defaults, environmentColor, environmentLabel, GridContext, useProtectionDialog, type GridWork } from "./protection";
-import { BookOpen, ChevronRight, Command as CommandIcon, Settings, ListFilter, Pin, Star } from "lucide-react";
+import { SchemaCompare } from "./schemaCompare/SchemaCompare";
+import { ArrowLeftRight, BookOpen, ChevronRight, Command as CommandIcon, Settings, ListFilter, Pin, Star } from "lucide-react";
 import { l } from "./ai/settings";
 import { Panel as AiPanel, suggestions, type AiExecution, type AiOutcome, type Conversations } from "./ai/Panel";
 import type { Turn } from "./ai/Report";
-import { Sparkles } from "lucide-react";
+import { Minus, Sparkles } from "lucide-react";
 import { About } from "./About";
 import { AlignLeft, Copy, PenLine, PinOff, Search, SquareCheck, XCircle } from "lucide-react";
 import { ContextMenu, menuPoint, type MenuAction, type MenuPoint } from "./ContextMenu";
@@ -31,7 +32,7 @@ import { clampPaneSize, PaneResizeHandle } from "./PaneResizeHandle";
 import { exampleSql, sqlRange, SqlEditor, type SqlExecutionScope } from "./SqlEditor";
 import { resolveSqlDefinition } from "./sqlCompletion";
 import { TitleBar } from "./TitleBar";
-import { PreferencesContext, readPreferences, storePreferences, type Preferences } from "./preferences";
+import { defaults as preferenceDefaults, PreferencesContext, readPreferences, scales, storePreferences, type Preferences } from "./preferences";
 import { SettingsDialog } from "./SettingsDialog";
 import { applyTheme, readMode, readTheme, saveTheme, type ThemeMode, type Theme } from "./theme";
 import { useWorkspaceStorage, type ExpandedPane, type SavedWorkspace } from "./workspaceStorage";
@@ -230,6 +231,15 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   const analyzeDialog = useRef<HTMLDialogElement>(null);
   const analyzeRequest = useRef<{ id: number; sql: string; start:number; database: DatabaseConnection } | null>(null);
   const [analyzeDatabase, setAnalyzeDatabase] = useState("");
+  const [comparison, setComparison] = useState<{id:string; schema:string}>();
+  const [comparing, setComparing] = useState(false);
+  const synchronizing = useRef(false);
+  function openComparison(database = selectedDatabase, schema = "") {
+    if (schema || !comparison) setComparison({id:database?.session.connectionId ?? "", schema});
+    setComparing(true);
+  }
+  useEffect(() => { setComparing(false); }, [workspace.activeId]);
+  useEffect(() => { if (comparing) document.getElementById("schema-tab")?.focus(); }, [comparing]);
   const [tool,setTool] = useState<"palette"|"library"|"compare"|"format"|"settings"|"ai"|"tabs"|"rename"|"sessions"|"import"|"about">();
   const [library,setLibrary] = useState(savedWorkspace?.library ?? []);
   const [editing,setEditing] = useState<LibraryEntry>();
@@ -383,13 +393,14 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   }
 
   function selectTab(id: number, focus = false) {
+    setComparing(false);
     if (id === workspace.activeId) return;
     focusActiveTab.current = focus;
     setWorkspace((current) => ({ ...current, activeId: id }));
   }
 
   function navigateTabs(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const total = workspace.tabs.length;
+    const total = workspace.tabs.length + (comparison ? 1 : 0);
     const nextByKey: Record<string, number | undefined> = {
       ArrowLeft: (index - 1 + total) % total,
       ArrowRight: (index + 1) % total,
@@ -399,7 +410,11 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     const next = nextByKey[event.key];
     if (next === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
-    selectTab(workspace.tabs[next].id, true);
+    if (next === workspace.tabs.length) setComparing(true);
+    else {
+      selectTab(workspace.tabs[next].id, true);
+      tabButtons.current.get(workspace.tabs[next].id)?.focus();
+    }
   }
 
   async function openDatabase(request: ConnectionRequest): Promise<DatabaseConnection> {
@@ -742,6 +757,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   }
 
   async function protectClose(tabIds?: Set<number>, key?: string): Promise<boolean> {
+    if (synchronizing.current) return false;
     if (checking.current) return false;
     if (connectionPending.current || disconnectingKey.current || (tabIds
       ? [...tabIds].some(id => pendingTabs.current.has(id)) : !key ? pendingTabs.current.size : [...pendingTabs.current.values()].some(item => !item || item.databaseKey === key))) {
@@ -1143,12 +1159,22 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   function showCommand() {
     setTool("palette");
   }
+  const scaleIndex = scales.indexOf(prefs.scale);
+  function zoom(step: -1 | 0 | 1) {
+    const scale = step === 0 ? preferenceDefaults.scale : scales[scaleIndex + step];
+    if (scale !== undefined && scale !== prefs.scale) changePreferences({ ...prefs, scale });
+  }
   const shortcut = useEffectEvent((event: globalThis.KeyboardEvent) => {
-    if (event.isComposing || document.querySelector("dialog[open], .context-menu")) return;
+    if (event.isComposing) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     let action: (() => void) | undefined;
-    if (mod && event.shiftKey && !event.altKey) {
+    if (mod && !event.altKey && (key === "+" || key === "=")) action = () => zoom(1);
+    else if (mod && !event.altKey && (key === "-" || key === "_")) action = () => zoom(-1);
+    else if (mod && !event.altKey && key === "0") action = () => zoom(0);
+    else if (document.querySelector("dialog[open], .context-menu")) return;
+    else if (comparing && !(mod && key === ",")) return;
+    else if (mod && event.shiftKey && !event.altKey) {
       if (key === "p") action = showCommand;
       if (key === "t") action = reopen;
       if (key === "h" && isTauri()) action = () => setHistoryOpen(true);
@@ -1286,6 +1312,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     { label: t("Formatting preferences"), run: () => setTool("format") },
     { label: t("Find and replace"), hint: "Ctrl+F", run: find, disabled: !!activeTab.dataView },
     { label: t("Validate SQL"), run: validate, disabled: !isTauri() || !!activeTab.dataView },
+    { label: t("Compare schemas"), run: () => openComparison(selectedDatabase ?? databases[0]) },
     { label: t("Compare scripts"), run: () => setTool("compare") },
     { label: t("Open SQL file"), hint: "Ctrl+O", run: openFile, disabled: !isTauri() },
     { label: t("Save SQL as…"), hint: "Ctrl+S", run: saveFile, disabled: !isTauri() || !!activeTab.dataView },
@@ -1315,6 +1342,9 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         }),
     },
     { label: t("Toggle theme"), run: toggleTheme },
+    { label: t("Zoom in"), hint: "Ctrl++", run: () => zoom(1), disabled: scaleIndex === scales.length - 1 },
+    { label: t("Zoom out"), hint: "Ctrl+-", run: () => zoom(-1), disabled: scaleIndex === 0 },
+    { label: t("Reset zoom"), hint: "Ctrl+0", run: () => zoom(0) },
     { label: t("Query sessions"), run: () => setTool("sessions") },
     { label: t("Search tabs"), hint: "Ctrl+Shift+A", run: () => setTool("tabs") },
     ...tabActions, ...closeActions,
@@ -1357,7 +1387,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
           <Database size={15} aria-hidden="true" />
           <label htmlFor="active-connection">{t("Tab connection")}</label>
           <select id="active-connection" aria-label={t("Tab connection")} value={connected ? selectedKey : selectedKey ? "offline" : ""}
-            disabled={connecting || profiles.loading || Boolean(disconnecting) || Boolean(activeTab.dataView && connected)}
+            disabled={comparing || connecting || profiles.loading || Boolean(disconnecting) || Boolean(activeTab.dataView && connected)}
             title={activeConnectionLabel ?? t("Select a connection")}
             onChange={(event) => chooseConnection(event.target.value)}>
             {!activeTab.dataView && <option value="">{connecting ? t("Connecting…") : profiles.loading ? t("Loading profiles…") : t("No connection")}</option>}
@@ -1385,6 +1415,8 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         <span className="topbar-divider" aria-hidden="true" />
         <button className="icon-button" type="button" aria-label={t("Command palette")} title={t("Command palette")+" · Ctrl+Shift+P"} onClick={showCommand}><CommandIcon size={17}/></button>
         <button className="icon-button" type="button" aria-label={t("Query library")} title={t("Query library")+" · Ctrl+Shift+L"} onClick={()=>libraryDialog()}><BookOpen size={17}/></button>
+        <button className="icon-button" type="button" aria-label={t("Compare schemas")} title={t("Compare schemas")}
+          onClick={() => openComparison(selectedDatabase ?? databases[0])}><ArrowLeftRight size={17}/></button>
         <button className="icon-button history-toggle" type="button" aria-label={t("Query history")} title={t("Query history")}
           aria-haspopup="dialog" disabled={!isTauri()} onClick={() => setHistoryOpen(true)}>
           <History size={16} aria-hidden="true" />
@@ -1411,7 +1443,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
               {explorerDatabases.map((database) => {
                 const profile = database.profileId ? profilesById.get(database.profileId) : undefined;
                 const savedId = database.info.target.policy?.private ? undefined : database.profileId;
-                return <ExplorerDatabase key={database.key} target={database.info.target} profileName={profile?.name ?? database.info.profileName}
+                return <ExplorerDatabase key={database.key} compareSchema={schema=>openComparison(database,schema)} target={database.info.target} profileName={profile?.name ?? database.info.profileName}
                   profileStar={profile && profileStar(profile)}
                   revision={database.catalogRevision}
                   current={selectedKey === database.key ? activeTab.dataView : undefined}
@@ -1515,11 +1547,11 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                   <div className="query-tab" draggable onDragStart={e=>{dragging.current=tab.id;e.dataTransfer.setData("text/plain",String(tab.id));}}
                     onDragOver={e=>{if(dragging.current!==null)e.preventDefault();}} onDragEnd={()=>{dragging.current=null;}}
                     onDrop={e=>{e.preventDefault();if(dragging.current!==null)moveTab(dragging.current,tab.id);dragging.current=null;}}
-                    data-active={tab.id === activeTab.id} key={tab.id} role="presentation">
+                    data-active={!comparing && tab.id === activeTab.id} key={tab.id} role="presentation">
                     <button className="query-tab-label" type="button" role="tab" id={`query-tab-${tab.id}`}
-                      aria-selected={tab.id === activeTab.id} aria-controls={`query-panel-${tab.id}`}
+                      aria-selected={!comparing && tab.id === activeTab.id} aria-controls={`query-panel-${tab.id}`}
                       aria-label={`${tab.dataView ? t("Data for {0}", tabLabel) : tabLabel}${label ? ` · ${label}${database ? "" : ` · ${t("Disconnected")}`}` : ""}${hasTransaction ? ` · ${transactionLabels[otherTransaction ?? transaction]}` : ""}`}
-                      aria-busy={tab.activity === "running"} tabIndex={tab.id === activeTab.id ? 0 : -1}
+                      aria-busy={tab.activity === "running"} tabIndex={!comparing && tab.id === activeTab.id ? 0 : -1}
                       ref={(button) => { if (button) tabButtons.current.set(tab.id, button); else tabButtons.current.delete(tab.id); }}
                       onClick={() => selectTab(tab.id)} onDoubleClick={()=>{selectTab(tab.id);setTool("rename");}}
                       onContextMenu={event => {
@@ -1536,13 +1568,22 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                     </button>
                     <button className="tab-close" type="button" id={`close-tab-${tab.id}`}
                       aria-label={t("Close {0}", tabLabel)} title={tab.activity === "running" ? t("Query running") : t("Close {0}", tabLabel)}
-                      disabled={tab.activity !== null || Boolean(disconnecting)} tabIndex={tab.id === activeTab.id ? 0 : -1}
+                      disabled={tab.activity !== null || Boolean(disconnecting)} tabIndex={!comparing && tab.id === activeTab.id ? 0 : -1}
                       onClick={() => void closeTab(tab.id)}>
                       <X size={14} />
                     </button>
                   </div>
                 );
               })}
+              {comparison && <div className="query-tab" data-active={comparing} role="presentation">
+                <button className="query-tab-label" id="schema-tab" role="tab" aria-controls="schema-comparison"
+                  aria-selected={comparing} tabIndex={comparing?0:-1} onClick={()=>setComparing(true)}
+                  onKeyDown={e=>navigateTabs(e,workspace.tabs.length)}>
+                  <ArrowLeftRight size={15}/>{t("Compare schemas")}
+                </button>
+                <button className="tab-close" aria-label={t("Close {0}",t("Compare schemas"))}
+                  onClick={()=>{setComparison(undefined);selectTab(activeTab.id);tabButtons.current.get(activeTab.id)?.focus()}}><X size={14}/></button>
+              </div>}
             </div>
             <button className="tab-add" type="button" aria-label={t("New query")}
               title={databaseName ? t("New query on {0}", databaseName) : t("New query")}
@@ -1550,7 +1591,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
               <Plus size={18} />
             </button>
             <button className="tab-add" title={t("Search tabs")} aria-label={t("Search tabs")} onClick={()=>setTool("tabs")}><ListFilter size={16}/></button>
-            {selectedDatabase && !activeTab.dataView && <div className="query-transaction" role="group" aria-label={t("Tab transaction")}>
+            {!comparing && selectedDatabase && !activeTab.dataView && <div className="query-transaction" role="group" aria-label={t("Tab transaction")}>
               <span className="transaction-state" data-transaction={activeTransaction} role="status">
                 {activeTab.activity === "transaction" ? t("Finishing transaction…") : transactionLabels[activeTransaction]}
               </span>
@@ -1563,11 +1604,25 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
             </div>}
           </div>
 
+          {comparison && <div className="sc-host" hidden={!comparing}>
+            <SchemaCompare key={JSON.stringify(comparison)} initial={comparison}
+              sources={databases.map(db=>({...objectSource(db),database:db.info.target.database,
+                aiKey:db.key+"|"+directKey(db.info.target),private:db.info.target.policy?.private,
+                endpoint:connectionEndpoint(db.info.target),readOnly:db.info.target.policy?.readOnly}))}
+              onRunning={running=>{synchronizing.current=running}}
+              onCommit={id=>setDatabases(items=>items.map(item=>item.session.connectionId===id
+                ? {...item,catalogRevision:item.catalogRevision+1} : item))}
+              open={(id,sql,sourceId)=>{
+                const db=databases.find(d=>d.session.connectionId===id);
+                if(db) openCopy({initialSql:sql,title:t("Migration")+" · "+connectionLabel(db),connection:tabConnection(db),
+                  privateTab:privateTab(activeTab)||databases.some(d=>(d.session.connectionId===sourceId || d===db) && d.info.target.policy?.private)});
+              }}/>
+          </div>}
           {workspace.tabs.map((tab) => {
             const key = tabConnectionKey(tab.connection);
             const tabDatabase = key ? databasesByKey.get(key) : undefined;
             if (tab.dataView) return (
-              <div className="query-panel" key={tab.id} role="tabpanel" hidden={tab.id !== activeTab.id}
+              <div className="query-panel" key={tab.id} role="tabpanel" hidden={comparing || tab.id !== activeTab.id}
                 id={`query-panel-${tab.id}`} aria-labelledby={`query-tab-${tab.id}`}>
                 <GridContext.Provider value={{ id: tab.id, work: gridWork.current, report }}><RelationData onRelated={relation=>tabDatabase && openRelation(tabDatabase,relation)} relation={tab.dataView} active={tab.id === activeTab.id}
                   scope={tabDatabase?.session} database={tabDatabase && connectionLabel(tabDatabase)}
@@ -1578,7 +1633,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
               </div>
             );
             return (
-              <div className="query-panel" key={tab.id} role="tabpanel" hidden={tab.id !== activeTab.id}
+              <div className="query-panel" key={tab.id} role="tabpanel" hidden={comparing || tab.id !== activeTab.id}
                 data-layout={showSplit ? "split" : expandedPane ?? "editor"}
                 style={{ "--editor-track": `${percent}fr`, "--output-track": `${100 - percent}fr` } as CSSProperties}
                 id={`query-panel-${tab.id}`} aria-labelledby={`query-tab-${tab.id}`}>
@@ -1697,7 +1752,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
               </div>
             );
           })}
-          <footer className="safety-status">
+          <footer className="safety-status" hidden={comparing}>
             {selectedDatabase && <span title={connectionLabel(selectedDatabase)}>PG {selectedDatabase.info.version?.split(" ")[0]} · {selectedDatabase.info.schema ?? "—"} · {selectedDatabase.info.encoding}</span>}
             {!activeTab.dataView && <span>{t("Ln {0}, Col {1}",...(activeTab.cursor ?? [1,1]))}</span>}
             {result && <span>{result.elapsedMs} ms {statement && " · "+statement.rowCount+" "+(statement.rowCount===1?t("row"):t("rows"))}</span>}
@@ -1709,6 +1764,14 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
             {isTauri() && !activeTab.dataView && <label><input type="checkbox" checked={privateTab(activeTab)} disabled={policy.private || !!activeTab.activity}
               onChange={e => updateTab(activeTab.id, { privateTab: e.target.checked,samples:undefined,aiTurn:undefined,aiPrivateThread:undefined })}/>{t("Private tab")}</label>}
             {isTauri() && <label><input type="checkbox" checked={encrypted} disabled={!!loadError} onChange={e => setEncrypted(e.target.checked)}/>{t("Encrypt workspace")}</label>}
+            <div className="status-zoom" role="group" aria-label={t("Interface scale")}>
+              <button type="button" className="icon-button" aria-label={t("Zoom out")} title={t("Zoom out")}
+                disabled={scaleIndex === 0} onClick={() => zoom(-1)}><Minus size={14} /></button>
+              <button type="button" className="icon-button zoom-value" title={t("Reset zoom")}
+                aria-label={`${prefs.scale}% · ${t("Reset zoom")}`} onClick={() => zoom(0)}>{prefs.scale}%</button>
+              <button type="button" className="icon-button" aria-label={t("Zoom in")} title={t("Zoom in")}
+                disabled={scaleIndex === scales.length - 1} onClick={() => zoom(1)}><Plus size={14} /></button>
+            </div>
           </footer>
         </main>
         {aiOpen&&<AiPanel key={aiSession} scope={selectedDatabase?.session} revision={selectedDatabase?.catalogRevision}
