@@ -2,8 +2,9 @@ import { PreferencesContext } from "./preferences";
 import { t, language } from "./i18n";
 import { clipboardData, displayValue, CellContent } from "./gridTools";
 import type { RelationTarget } from "./catalog";
-import { Copy, Columns3, Filter, Maximize2, Rows3 } from "lucide-react";
-import { ContextMenu, menuPoint, type MenuPoint } from "./ContextMenu";
+import { createPortal } from "react-dom";
+import { Check, ChevronDown, Ellipsis, RotateCcw, Search, X, type LucideIcon, Copy, Columns3, Filter, Maximize2, Rows3 } from "lucide-react";
+import { ContextMenu, menuPoint, type MenuAction, type MenuPoint } from "./ContextMenu";
 import {
   memo,
   useCallback,
@@ -243,9 +244,34 @@ const GridRows = memo(function GridRows({
   );
 });
 
+export function GridMenu({ label, icon: Icon, items, disabled, caption, className = "" }: {
+  label: string;
+  icon: LucideIcon;
+  items: (MenuAction | null)[];
+  disabled?: boolean;
+  caption?: string;
+  className?: string;
+}) {
+  const [point, setPoint] = useState<MenuPoint>();
+  const close = useCallback(() => setPoint(undefined), []);
+  return <>
+    <button type="button" className={`button grid-command ${className}`} title={label} aria-label={label}
+      aria-haspopup="menu" aria-expanded={!!point} disabled={disabled} onClick={event => {
+        const trigger = event.currentTarget;
+        const { left, bottom } = trigger.getBoundingClientRect();
+        setPoint({ trigger, x: left, y: bottom + 3 });
+      }}>
+      <Icon size={16} aria-hidden="true" />
+      {caption && <span>{caption}</span>}
+    </button>
+    {point && <ContextMenu point={point} label={label} items={items} close={close} />}
+  </>;
+}
+
 export type ResultGridHandle = { fitAllColumns: () => void };
 
 export function ResultGrid({
+  toolbarHost, feedbackHost, onResetColumnWidths,
   relation,
   columns,
   rows,
@@ -263,6 +289,9 @@ export function ResultGrid({
   rowDeleted,
   ref,
 }: {
+  toolbarHost?: HTMLDivElement | null;
+  feedbackHost?: HTMLDivElement | null;
+  onResetColumnWidths?: () => void;
   relation?: RelationTarget;
   columns: string[];
   rows: Row[];
@@ -278,7 +307,7 @@ export function ResultGrid({
   cellActions?: (cell: Cell, close: () => void) => ReactNode;
   cellPending?: (row: number, column: number) => boolean;
   rowDeleted?: (row: number) => boolean;
-  ref: Ref<ResultGridHandle>;
+  ref?: Ref<ResultGridHandle>;
 }) {
   const { nullLabel, display } = useContext(PreferencesContext);
   const all = useMemo(() => gridColumns(columns, rows, columnOrder), [columns, rows, columnOrder]);
@@ -308,12 +337,12 @@ export function ResultGrid({
     setSelection((prev) => ({ anchor: extend && prev ? prev.anchor : end, end }));
     setStatus("");
   }
-  function copy() {
+  function copy(format = mode) {
     const cols = grid.filter((_, j) => !selection || between(j, selection.anchor[1], selection.end[1]));
     const values = indices
       .filter((_, r) => !selection || between(r, selection.anchor[0], selection.end[0]))
       .map((i) => cols.map((c) => rows[i][c.sourceIndex]));
-    return writeClipboard(clipboardData(mode, cols.map(c => c.name), values, relation));
+    return writeClipboard(clipboardData(format, cols.map(c => c.name), values, relation));
   }
   async function writeClipboard(text: string) {
     try {
@@ -422,6 +451,62 @@ export function ResultGrid({
     dialog.current?.showModal();
   }, []);
 
+  const copyLabel = selection ? t("Copy selection") : t("Copy grid");
+  const options = [
+    ["headers", "Excel · " + t("With headers")],
+    ["plain", "Excel · " + t("Without headers")],
+    ["json", "JSON"],
+    ["insert", relation ? "INSERT" : "INSERT · target_table"],
+  ];
+  const copyItems = options.map(([value, label]) => ({
+    label, icon: mode === value ? Check : undefined, disabled: !indices.length,
+    run: () => { setMode(value); void copy(value); },
+  }));
+  const columnItems = [
+    { label: t("Column settings"), icon: Columns3, run: () => settings.current?.showModal() },
+    { label: t("Fit columns"), icon: Maximize2, run: () => fitColumns(grid.map((_, i) => i)) },
+    { label: t("Reset widths"), icon: RotateCcw, disabled: !onResetColumnWidths, run: () => onResetColumnWidths?.() },
+  ];
+  function clearSelection() {
+    setSelection(undefined);
+    setStatus("");
+  }
+  function escapeSelection(event: KeyboardEvent) {
+    if (selection && event.key === "Escape" && !event.defaultPrevented) {
+      event.preventDefault();
+      clearSelection();
+    }
+  }
+  const feedback = <>
+    {search && <span>{indices.length}/{rows.length}</span>}
+    <span role="status">{status}</span>
+  </>;
+  const tools = (
+    <div className="grid-tools" onKeyDown={escapeSelection}>
+      <label className="grid-search">
+        <Search size={14} aria-hidden="true" />
+        <input type="search" placeholder={t("Search grid")} aria-label={t("Search grid")} value={search}
+          onChange={event => { setSearch(event.target.value); clearSelection(); }} />
+      </label>
+      {selection && <button type="button" className="button grid-command grid-clear" aria-label={t("Clear selection")}
+        title={t("Clear selection") + " (Esc)"} onClick={clearSelection}><X size={15} /></button>}
+      {toolbarHost === undefined
+        ? <button type="button" onClick={() => settings.current?.showModal()}>{t("Columns")}</button>
+        : <GridMenu className="grid-columns" label={t("Columns")} icon={Columns3} items={columnItems} />}
+      <div className="grid-copy">
+        <button type="button" className="button grid-command" disabled={!indices.length} aria-label={copyLabel}
+          title={copyLabel + " · " + options.find(([value]) => value === mode)?.[1]} onClick={() => void copy()}>
+          <Copy size={15} aria-hidden="true" /><span>{selection ? copyLabel : t("Copy")}</span>
+        </button>
+        <GridMenu label={t("Copy format")} icon={ChevronDown} items={copyItems} disabled={!indices.length} />
+      </div>
+      {toolbarHost && <GridMenu className="grid-more" label={t("More")} icon={Ellipsis}
+        items={[...columnItems, null, { label: copyLabel, icon: Copy, disabled: !indices.length, run: () => void copy() },
+          ...copyItems.map(item => ({ ...item, label: t("Copy") + " · " + item.label }))]} />}
+      {feedbackHost === undefined && feedback}
+    </div>
+  );
+
   return (
     <>
       {menu && <ContextMenu point={menu.point} label={t("Results grid")} close={closeMenu} items={[
@@ -439,47 +524,8 @@ export function ResultGrid({
         ...onFilterValue ? [{ label: t("Filter by this value"), icon: Filter,
           run: () => onFilterValue(menu.cell.column, menu.cell.value) }] : [],
       ]} />}
-      <div className="grid-tools">
-        <input
-          type="search"
-          placeholder={t("Search grid")}
-          aria-label={t("Search grid")}
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setSelection(undefined);
-          }}
-        />
-        {search && (
-          <span>
-            {indices.length}/{rows.length}
-          </span>
-        )}
-        <button type="button" onClick={() => settings.current?.showModal()}>
-          {t("Columns")}
-        </button>
-        <select aria-label={t("Copy format")} value={mode} onChange={(e) => setMode(e.target.value)}>
-          <option value="headers">Excel · {t("With headers")}</option>
-          <option value="plain">Excel · {t("Without headers")}</option>
-          <option value="json">JSON</option>
-          <option value="insert">INSERT{relation ? "" : " · target_table"}</option>
-        </select>
-        <button type="button" disabled={!indices.length} onClick={() => void copy()}>
-          {selection ? t("Copy selection") : t("Copy grid")}
-        </button>
-        {selection && (
-          <button
-            type="button"
-            onClick={() => {
-              setSelection(undefined);
-              setStatus("");
-            }}
-          >
-            {t("Clear selection")}
-          </button>
-        )}
-        <span role="status">{status}</span>
-      </div>
+      {toolbarHost ? createPortal(tools, toolbarHost) : toolbarHost === undefined && tools}
+      {feedbackHost && createPortal(feedback, feedbackHost)}
       <dialog className="cell-dialog grid-settings" ref={settings}>
         <form method="dialog" className="cell-dialog-header">
           <h2>{t("Columns")}</h2>
@@ -546,7 +592,7 @@ export function ResultGrid({
             </div>
           ))}
       </dialog>
-      <div className="grid-scroll" tabIndex={0} aria-label={t("Results grid")}>
+      <div className="grid-scroll" onKeyDown={escapeSelection} tabIndex={0} aria-label={t("Results grid")}>
         <table ref={table} style={{ width: widths.reduce((total, width) => total + width, rowNumberWidth) }}>
           <colgroup>
             <col style={{ width: rowNumberWidth }} />

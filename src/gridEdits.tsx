@@ -466,9 +466,10 @@ export function useGridEdits({
           className="button button-secondary"
           type="button"
           disabled={!canStage || pending >= 200}
+          title={t("Insert row")} aria-label={t("Insert row")}
           onClick={() => openInsert()}
         >
-          <Plus size={15} aria-hidden="true" /> {t("Insert row")}
+          <Plus size={15} aria-hidden="true" /><span>{t("Insert row")}</span>
         </button>
       )}
       {pending > 0 && (

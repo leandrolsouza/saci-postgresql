@@ -106,6 +106,7 @@ fn main() {
             catalog::list_schemas,
             catalog::list_relations,
             catalog::list_columns,
+            catalog::search_columns,
             catalog::completion_catalog,
             object_details::relation_details,
             object_details::relation_foreign_keys,

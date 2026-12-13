@@ -18,6 +18,7 @@ export type LibraryEntry = {
 export type SavedWorkspace = {
   library?: LibraryEntry[];
   favoriteProfiles?: string[];
+  favoriteObjects?: [profileId: string, schema: string, name: string][];
   recentProfiles?: string[];
   version: 1;
   encrypted?: boolean;

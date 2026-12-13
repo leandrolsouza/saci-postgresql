@@ -307,6 +307,33 @@ async fn relations(
 }
 
 #[tauri::command]
+pub async fn search_columns(
+    scope: CatalogScope,
+    term: String,
+    session: State<'_, Session>,
+) -> Result<Vec<(u32, String)>, String> {
+    let catalog = scope.resolve(&session).await?;
+    let rows = catalog_query(
+        &catalog,
+        "SELECT c.oid, a.attname::text
+           FROM pg_catalog.pg_attribute a
+           JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE a.attnum > 0 AND NOT a.attisdropped
+            AND c.relkind IN ('r', 'p', 'f', 'v', 'm') AND c.relpersistence <> 't'
+            AND n.nspname !~ '^pg_(toast|temp)(_|$)'
+            AND pg_catalog.has_schema_privilege(c.relnamespace, 'USAGE')
+            AND pg_catalog.strpos(pg_catalog.lower(a.attname::text), pg_catalog.lower($1)) > 0
+          ORDER BY (n.nspname IN ('pg_catalog', 'information_schema')),
+                   pg_catalog.lower(a.attname::text) = pg_catalog.lower($1) DESC,
+                   n.nspname, c.relname, a.attnum LIMIT 101",
+        &[&term],
+    )
+    .await?;
+    Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+}
+
+#[tauri::command]
 pub async fn list_columns(
     scope: CatalogScope,
     oid: u32,

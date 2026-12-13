@@ -102,7 +102,7 @@ test("AI opens a protected result in the editor, reuses only untouched follow-up
     await panel.locator(".ai-compose textarea").fill(q);
     await panel.getByRole("button", { name: "Send" }).click();
   };
-  const tabs = page.getByRole("tab");
+  const tabs = page.locator(".query-tab-label");
   const editor = page.locator(".query-panel:visible .cm-content");
   const original = await editor.innerText();
   await send("Total");
@@ -111,7 +111,8 @@ test("AI opens a protected result in the editor, reuses only untouched follow-up
   await expect(tabs).toHaveCount(2);
   await expect(editor).toContainText("count(*)");
   await expect(page.locator(".result-cell")).toHaveText("3");
-  await expect(panel.locator(".ai-summary")).toContainText("3");
+  await expect(panel.getByText("3", { exact: true })).toHaveCount(0);
+  await expect(panel.locator(".ai-summary")).toHaveCount(0);
   await expect(panel.locator("table")).toHaveCount(0);
   await panel.getByRole("switch", { name: "Auto-run" }).check();
   await send("Por estado");
@@ -139,6 +140,36 @@ test("AI opens a protected result in the editor, reuses only untouched follow-up
   await page.getByRole("button", { name: /Close Clientes/ }).click();
   await panel.getByRole("button", { name: "Run again" }).first().click();
   await expect(page.locator(".result-cell")).toHaveText("3");
+});
+
+test("results keep search and grid actions accessible with the AI panel open", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.locator(".cm-content").press("Control+Enter");
+  await page.getByRole("button", { name: "Saci AI", exact: true }).click();
+  const output = page.locator(".query-results:visible");
+  const header = output.locator(".panel-header");
+  const action = (name: string) => header.getByRole("button", { name, exact: true });
+  await header.getByRole("searchbox").fill("42");
+  await expect(output.locator(".result-cell")).toHaveText(["A", "42"]);
+  await expect(output.locator(".query-summary")).toContainText("1/2");
+  await output.locator(".result-cell").first().click();
+  await expect(action("Copy selection")).toBeVisible();
+  await expect(output.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(output.getByRole("dialog")).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(action("Copy grid")).toBeVisible();
+  await action("Copy format").click();
+  await expect(page.getByRole("menuitem", { name: "JSON", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await action("Columns").click();
+  await page.getByRole("menuitem", { name: "Fit columns" }).click();
+  await output.evaluate(el => el.style.maxWidth = "400px");
+  await expect(action("More")).toBeVisible();
+  expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await action("More").click();
+  await page.getByRole("menuitem", { name: "Column settings" }).click();
+  await expect(output.locator(".grid-settings:visible")).toContainText("Freeze first columns");
 });
 
 test("manual SQL shares the chart switch", async ({ page }) => {
@@ -181,6 +212,24 @@ test("cloud access requires consent and can be revoked in privacy settings", asy
   await expect(panel.getByLabel("Model", { exact: true })).toBeDisabled();
 });
 
+test("cloud permission can be granted while saving a provider for the active connection", async ({ page }) => {
+  await page.getByRole("button", { name: "Saci AI", exact: true }).click();
+  const panel = page.locator(".ai-panel");
+  await panel.getByRole("button", { name: "AI settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByLabel("Edit provider").selectOption("cloud");
+  const consent = settings.getByRole("checkbox", { name: "Allow cloud for qa · Demo" });
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await settings.getByRole("button", { name: "Save and allow cloud" }).click();
+  await expect(settings.getByRole("status")).toHaveText("Provider saved");
+  await expect(settings.getByText("Cloud access enabled for qa · Demo")).toBeVisible();
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel.getByLabel("Provider", { exact: true })).toHaveValue("cloud");
+  await expect(panel.getByLabel("Model", { exact: true })).toBeEnabled();
+  await expect(panel.getByRole("button", { name: "Allow cloud", exact: true })).toHaveCount(0);
+});
+
 test("the chat header switches conversations and keeps the editor available", async ({ page }) => {
   await page.getByRole("button", { name: "Saci AI", exact: true }).click();
   const panel = page.locator(".ai-panel");
@@ -194,8 +243,18 @@ test("the chat header switches conversations and keeps the editor available", as
   await expect(panel.locator("article")).toHaveCount(0);
   await input.fill("Receita");
   await click("Send");
+  const total = panel.getByRole("tab", { name: "Total" });
+  await expect(panel.getByRole("tab")).toHaveCount(2);
+  await input.fill("rascunho");
+  await total.click();
+  await expect(input).toHaveValue("");
+  await total.press("ArrowRight");
+  await expect(input).toHaveValue("rascunho");
+  await click("Close chat · Total");
+  await expect(total).toHaveCount(0);
   await click("Recent conversations");
   await click(/Total/);
+  await expect(total).toHaveAttribute("aria-selected", "true");
   await expect(panel.locator(".ai-question")).toHaveText("Total");
   await click("More options");
   await expect(panel.getByText("Export report")).toBeVisible();
@@ -211,6 +270,16 @@ test("AI composer grows, opens tools and supports keyboard resizing", async ({ p
   const panel = page.locator(".ai-panel");
   const handle = page.getByRole("separator", { name: "AI panel width" });
   const width = await panel.evaluate((el) => el.clientWidth);
+  const auto = panel.getByRole("switch", { name: "Auto-run" });
+  const tip = panel.getByRole("tooltip");
+  await panel.locator(".ai-auto").hover();
+  await expect(tip).toBeInViewport();
+  await expect(auto).toHaveAccessibleDescription(/read-only query/);
+  await handle.hover();
+  await expect(tip).toBeHidden();
+  await panel.getByRole("button", { name: "Tools" }).press("Tab");
+  await expect(auto).toBeFocused();
+  await expect(tip).toBeVisible();
   await handle.press("ArrowLeft");
   await expect.poll(() => panel.evaluate((el) => el.clientWidth)).toBe(width + 16);
   await handle.press("Enter");

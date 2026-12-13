@@ -9,8 +9,8 @@ export type RelationDetails = {
   schema: string;
   name: string;
   kind: Relation["kind"];
-  columns: Column[];
-  constraints: { name: string; kind: string; definition: string }[];
+  columns: (Column & { defaultValue: string | null })[];
+  constraints: { name: string; kind: string; definition: string; columnNumbers: number[] | null }[];
   indexes: { name: string; definition: string; valid: boolean }[];
   ddl: string;
 };

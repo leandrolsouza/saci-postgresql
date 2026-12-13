@@ -12,7 +12,7 @@
 }
 .admin-links button,
 .admin-dialog button:not(.button),
-.table-actions button:not(.button),
+.table-actions button:not(.button,.icon-button),
 .plan-compare button {
   background: transparent;
   color: var(--text);
@@ -113,38 +113,51 @@
   max-height: 160px;
   min-width: 155px;
 }
-.table-actions {
-  width: min(850px, 93vw);
-}
-.table-actions nav,
-.table-actions h3,
-.table-actions details,
-.table-actions pre {
-  margin-top: 12px;
-}
-.relation-map {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  padding-block: 10px;
-}
-.relation-map button,
-.relation-map small {
-  display: block;
-  width: 100%;
+.cell-dialog.table-actions {
+  width: min(810px, calc(100vw - 36px));
+  padding: 0;
+  box-shadow: 0 18px 70px var(--dialog-shadow);
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
-.relation-map button {
-  margin-top: 4px;
+.table-actions nav { padding: 2px 20px 16px; border-bottom: 1px solid var(--line); }
+.table-actions .button { font-size: 12px; min-height: 32px; padding: 5px 10px; gap: 6px; }
+.table-actions .table-export { display: flex; margin-left: auto; }
+.table-actions .table-export select { font-size: 12px; border-radius: 6px 0 0 6px; border-right: none; }
+.table-actions .table-export button { border-radius: 0 6px 6px 0; }
+.table-body { padding: 16px 20px 18px; }
+.table-body [role=alert] { color: var(--danger); margin-bottom: 10px; }
+.table-body [role=status]:not(:empty) { display: block; color: var(--accent); margin-bottom: 10px; }
+.table-templates, .relation-heading, .relation-heading button, .relation-map h4 {
+  display: flex; align-items: center; gap: 6px;
 }
-.relation-map > strong {
-  background: var(--selected);
-  padding: 12px;
-  border-radius: 8px;
-  color: var(--accent);
-  max-width: 200px;
-  overflow-wrap: anywhere;
+.table-templates, .relation-heading { flex-wrap: wrap; }
+.table-body h3 { font-size: 14px; margin: 0 8px 0 0; }
+.table-templates button:not(.button) { font: 12px var(--mono); padding: 5px 9px; }
+.table-templates button[aria-pressed=true] { color: var(--accent); background: var(--selected); border-color: var(--selected-line); }
+.table-templates .button, .relation-heading button { margin-left: auto; }
+.table-actions pre { background: var(--surface); padding: 12px; margin-top: 10px; border-radius: 7px; }
+.relation-heading { margin: 20px 0 10px; }
+.relation-map { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(265px,100%),1fr)); gap: 16px; }
+.relation-map section { min-width: 0; }
+.relation-map h4 { color: var(--muted); font-size: 12px; font-weight: 550; margin: 0 0 8px; }
+.relation-map h4 span { background: var(--surface-raised); border-radius: 10px; padding: 1px 7px; }
+.relation-map .relation-link:not(.button) {
+  display: grid; width: 100%; grid-template-columns: auto minmax(0,1fr) auto;
+  text-align: left; gap: 9px; padding: 10px 12px; margin-top: 6px;
+  border-radius: 8px; background: var(--surface);
+}
+.relation-link svg { color: var(--muted); margin-top: 2px; }
+.relation-link svg:last-child { align-self: center; }
+.relation-link strong span, .relation-map p { color: var(--muted); font-weight: 400; }
+.relation-link code { display: block; font: 12px var(--mono); color: var(--accent); margin: 4px 0 2px; }
+.relation-link small { display: block; font-size: 11px; }
+.relation-map p { padding: 12px; border: 1px dashed var(--line); border-radius: 8px; font-size: 12px; }
+.table-actions details { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+.table-actions summary { cursor: pointer; font-weight: 600; }
+.table-actions details p { margin-top: 8px; color: var(--muted); }
+@media (max-width: 650px) {
+  .table-actions .table-export { margin-left: 0; }
 }
 .extra-catalog details {
   padding-left: 10px;

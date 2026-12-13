@@ -39,6 +39,8 @@ pub struct Workspace {
     #[serde(default)]
     favorite_profiles: Vec<Uuid>,
     #[serde(default)]
+    favorite_objects: Vec<(Uuid, String, String)>,
+    #[serde(default)]
     recent_profiles: Vec<Uuid>,
     tabs: Vec<SavedTab>,
 }
@@ -205,15 +207,14 @@ mod tests {
         .unwrap();
         w.validate().unwrap();
         assert!(!w.encrypted);
+        assert!(w.favorite_objects.is_empty());
+        w.favorite_objects
+            .push((Uuid::nil(), "public".into(), "people".into()));
         w.encrypted = true;
         let key = Aes256Gcm::new(&Aes256Gcm::generate_key(OsRng));
-        assert_eq!(
-            unseal::<Workspace>(seal(&w, &key).unwrap(), &key)
-                .unwrap()
-                .tabs[0]
-                .sql,
-            "select 42"
-        );
+        let restored = unseal::<Workspace>(seal(&w, &key).unwrap(), &key).unwrap();
+        assert_eq!(restored.tabs[0].sql, "select 42");
+        assert_eq!(restored.favorite_objects, w.favorite_objects);
         let mut data = seal(&w, &key).unwrap();
         data.ciphertext[0] ^= 1;
         assert!(unseal::<Workspace>(data, &key).is_err());

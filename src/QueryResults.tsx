@@ -3,12 +3,13 @@ import { l } from "./ai/settings";
 import { DiagnosticCopy } from "./Productivity";
 import { t, formats } from "./i18n";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { AlertCircle, Columns3, Download, LoaderCircle, RotateCcw, Table2, Terminal, type LucideIcon } from "lucide-react";
+import { AlertCircle, Download, LoaderCircle, Table2, Terminal, type LucideIcon } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { CatalogScope, Column, RelationTarget } from "./catalog";
 import { useGridEdits, type EditMetadata } from "./gridEdits";
 import type { ExecutionPlan } from "./PlanViewer";
-import { ResultGrid, type ResultGridHandle } from "./ResultGrid";
+import { createPortal } from "react-dom";
+import { ResultGrid, GridMenu } from "./ResultGrid";
 import { ResultTabs } from "./ResultTabs";
 
 type StatementResult = {
@@ -58,14 +59,15 @@ export function PanelAction({ label, icon: Icon, onClick, disabled }: {
   );
 }
 
-function ExportCsv({ source }: { source: { preview: Grid } | { tabId: number; csvId: string; index: number } }) {
+function ExportMenu({ source, feedback }: { feedback: HTMLDivElement | null; source: { preview: Grid } | { tabId: number; csvId: string; index: number } }) {
   const [format,setFormat]=useState("csv");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
 
-  async function save() {
+  async function save(format: string) {
+    setFormat(format);
     if (pending.current) return;
     pending.current = true;
     setSaving(true);
@@ -84,15 +86,13 @@ function ExportCsv({ source }: { source: { preview: Grid } | { tabId: number; cs
   }
 
   return (
-    <div className="csv-export">
-      <select aria-label={t("Export format")} value={format} disabled={saving} onChange={e=>{setFormat(e.target.value);setSaved(false);setError("")}}>
-        <option value="csv">CSV</option><option value="xlsx">XLSX</option><option value="json">JSON</option>
-      </select>
-      <PanelAction label={saving ? t("Saving…") : t("Export {0}",format.toUpperCase())} icon={saving ? LoaderCircle : Download}
-        disabled={saving} onClick={() => void save()} />
-      {saved && <span role="status">{t("Saved {0}",format.toUpperCase())}</span>}
-      {error && <span className="csv-export-error" role="alert">{error}</span>}
-    </div>
+    <>
+      <GridMenu label={saving ? t("Saving…") : t("Export format")} caption={t("Export")}
+        icon={saving ? LoaderCircle : Download} disabled={saving}
+        items={["csv", "xlsx", "json"].map(value => ({ label: t("Export {0}", value.toUpperCase()), run: () => void save(value) }))} />
+      {feedback && saved && createPortal(<span role="status">{t("Saved {0}", format.toUpperCase())}</span>, feedback)}
+      {feedback && error && createPortal(<span className="csv-export-error" role="alert">{error}</span>, feedback)}
+    </>
   );
 }
 
@@ -130,7 +130,8 @@ export function QueryResults({
   const selected = result?.statements[index];
   const total = result?.statements.length ?? 0;
   const panelId = useId();
-  const grid = useRef<ResultGridHandle>(null);
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [feedback, setFeedback] = useState<HTMLDivElement | null>(null);
   const target = result?.editTarget;
   const data = selected?.columns ? {columns:selected.columns, rows:selected.rows, truncated:selected.truncated} : undefined;
   const edits = useGridEdits({ onRelated,relation: target?.relation, scope, database, query: true, disabled: editDisabled,
@@ -138,23 +139,16 @@ export function QueryResults({
   });
   if (!visible) return edits.dialogs;
   return (
-    <section className="panel result-panel" aria-labelledby="result-title" aria-busy={running}>
+    <section className="panel result-panel query-results" aria-labelledby="result-title" aria-busy={running}>
       <div className="panel-header">
         <h2 id="result-title" className={viewSwitch ? "output-title-hidden" : "panel-title"}><Table2 size={17} /> {t("Results")}</h2>
         {viewSwitch}
-        {database && <span className="result-database" title={t("Result database: {0}", database)}>{database}</span>}
+        {!chart && data && <div className="grid-toolbar-host" ref={setToolbar} />}
         <div className="result-tools">
           {!chart && edits.toolbar}
-          {result && <span className="elapsed">{formats().numbers.format(result.elapsedMs)} ms</span>}
-          {!chart && Boolean(selected?.columns?.length) && (
-            <PanelAction label={t("Fit columns")} icon={Columns3} onClick={() => grid.current?.fitAllColumns()} />
-          )}
-          {!chart && (selected?.columns || onResetColumnWidths) && (
-            <PanelAction label={t("Reset widths")} icon={RotateCcw} disabled={!onResetColumnWidths} onClick={onResetColumnWidths} />
-          )}
-          {result?.aiPreview && data && isTauri() && <ExportCsv source={{preview:data}} />}
+          {result?.aiPreview && data && isTauri() && <ExportMenu feedback={feedback} source={{preview:data}} />}
           {sessionId !== undefined && selected?.columns && !selected.csvError && result?.csvId && (
-            <ExportCsv key={`${result.csvId}:${index}`} source={{tabId:sessionId,csvId:result.csvId,index}} />
+            <ExportMenu feedback={feedback} key={`${result.csvId}:${index}`} source={{tabId:sessionId,csvId:result.csvId,index}} />
           )}
           {layoutAction}
         </div>
@@ -169,7 +163,7 @@ export function QueryResults({
         {result?.progress?.quick && <strong className="result-notice">{t("Quick preview · Exports contain only the limited result.")}</strong>}
         {running && progress && <div role="status" className="result-footer">{metrics(progress)}</div>}
         {chart && data ? <ResultChart key={index} grid={data} /> : selected?.columns ? (
-          <ResultGrid relation={target?.relation} key={index} ref={grid} columns={selected.columns} rows={edits.rows ?? selected.rows} truncated={selected.truncated}
+          <ResultGrid relation={target?.relation} key={index} toolbarHost={toolbar} feedbackHost={feedback} onResetColumnWidths={onResetColumnWidths} columns={selected.columns} rows={edits.rows ?? selected.rows} truncated={selected.truncated}
             cellActions={edits.cellActions} cellPending={edits.cellPending}
             columnWidths={columnWidths} onColumnWidthsChange={onColumnWidthsChange}
             columnOrder={columnOrder} onColumnOrderChange={onColumnOrderChange} />
@@ -182,10 +176,15 @@ export function QueryResults({
             {!running && !result && <p>{emptyHint}</p>}
           </div>
         )}
-        {selected?.columns && <div className="result-footer" role="status">{selected.truncated && result?.aiPreview ? l("Limited preview","Prévia limitada")+" · "+selected.rows.length : selected.truncated ? t("Showing {0} of {1} rows", formats().numbers.format(selected.rows.length), formats().numbers.format(selected.rowCount)) : `${formats().numbers.format(selected.rows.length)} ${selected.rows.length === 1 ? t("row") : t("rows")}`}{result?.progress && <> · {metrics(result.progress)}</>}</div>}
+        {(result || database) && <div className="result-footer query-summary">
+          {selected?.columns && <span role="status">{selected.truncated && result?.aiPreview ? l("Limited preview","Prévia limitada")+" · "+selected.rows.length : selected.truncated ? t("Showing {0} of {1} rows", formats().numbers.format(selected.rows.length), formats().numbers.format(selected.rowCount)) : `${formats().numbers.format(selected.rows.length)} ${selected.rows.length === 1 ? t("row") : t("rows")}`}</span>}
+          {result && <span>{formats().numbers.format(result.elapsedMs)} ms</span>}
+          {database && <span className="result-database" title={t("Result database: {0}", database)}>{database}</span>}
+          <div className="grid-feedback" ref={setFeedback} />
+          {result?.progress && <span className="query-metrics" title={metrics(result.progress)}>{metrics(result.progress)}</span>}
+        </div>}
       </div>
       {edits.dialogs}
     </section>
   );
 }
-

@@ -1,12 +1,15 @@
 import { t } from "./i18n";
 import { AlertCircle, ChevronRight, Database, Ellipsis, FilePlus2, RefreshCw, Unplug } from "lucide-react";
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import { CatalogExplorer } from "./CatalogExplorer";
+import { useContext, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { ExplorerContext } from "./ExplorerPanel";
+import { environmentColor, environmentLabel } from "./protection";
+import { CatalogExplorer, type ExplorerObjects } from "./CatalogExplorer";
 import type { CatalogRelation, CatalogScope, RelationTarget } from "./catalog";
 import type { ConnectionTarget, ProfileColor } from "./ConnectionManager";
 
 import {Administration} from "./Admin";
-export function ExplorerDatabase({ target, profileName, profileColor, active, busy, disconnecting, visible, onActivate, onNewQuery, onOpenRelation, onShowRelation, onRefresh, onDisconnect, scope }: {
+export function ExplorerDatabase({ revision, current, recent, favorites, toggleFavorite, target, profileName, profileColor, active, busy, disconnecting, visible, onActivate, onNewQuery, onOpenRelation, onShowRelation, onRefresh, onDisconnect, scope }: ExplorerObjects & {
+  revision: number;
   target: ConnectionTarget;
   profileName: string | null;
   profileColor?: ProfileColor;
@@ -23,13 +26,21 @@ export function ExplorerDatabase({ target, profileName, profileColor, active, bu
   scope: CatalogScope;
 }) {
   const [open, setOpen] = useState(true);
-  const [revision, setRevision] = useState(0);
+  const { collapse } = useContext(ExplorerContext);
+  const [temporary, setTemporary] = useState<RelationTarget[]>([]);
+  const [expandedAt, setExpandedAt] = useState(collapse);
+  const expanded = open && expandedAt === collapse;
+  function expand() {
+    setExpandedAt(collapse);
+    setOpen(true);
+  }
+  const environment = environmentLabel(target.policy);
   const [error, setError] = useState("");
   const menuId = useId();
   const treeId = useId();
   const menu = useRef<HTMLDivElement>(null);
   const endpoint = `${target.user}@${target.host}:${target.port}`;
-  const connectionLabel = profileName ?? endpoint;
+  const secondary = [environment, profileName ? target.database : endpoint].filter(Boolean).join(" · ");
   const databaseLabel = `${target.database} · ${endpoint}`;
 
   useEffect(() => {
@@ -53,16 +64,16 @@ export function ExplorerDatabase({ target, profileName, profileColor, active, bu
         event.preventDefault();
         menu.current?.showPopover();
       }}>
-        <button className="icon-button database-disclosure" type="button" aria-controls={treeId} aria-expanded={open}
-          aria-label={`${open ? t("Collapse") : t("Expand")} ${databaseLabel}`} onClick={() => setOpen(!open)}>
+        <button className="icon-button database-disclosure" type="button" aria-controls={treeId} aria-expanded={expanded}
+          aria-label={`${expanded ? t("Collapse") : t("Expand")} ${databaseLabel}`} onClick={() => expanded ? setOpen(false) : expand()}>
           <ChevronRight size={13} aria-hidden="true" />
         </button>
         <button className="database-select" type="button" aria-current={active ? "true" : undefined}
-          aria-label={t("Activate {0}", databaseLabel)} onClick={() => { setOpen(true); onActivate(); }}>
+          aria-label={t("Activate {0}", databaseLabel)} onClick={() => { expand(); onActivate(); }}>
           <Database size={16} aria-hidden="true" />
           <span className="explorer-connection-label">
-            <strong title={target.database}>{target.database}</strong>
-            <small title={connectionLabel} data-connection-color={profileColor}>{connectionLabel}</small>
+            <strong title={profileName ?? target.database} data-connection-color={environmentColor(target.policy) ?? profileColor}>{profileName ?? target.database}</strong>
+            <small title={secondary}>{secondary}</small>
           </span>
         </button>
         <button className="icon-button explorer-menu-trigger" type="button" popoverTarget={menuId}
@@ -77,8 +88,7 @@ export function ExplorerDatabase({ target, profileName, profileColor, active, bu
           }}><FilePlus2 size={15} aria-hidden="true" /> {t("New query")}</button>
           <button className="button button-secondary" type="button" onClick={() => {
             menu.current?.hidePopover();
-            setOpen(true);
-            setRevision((current) => current + 1);
+            expand();
             onRefresh();
           }}><RefreshCw size={15} aria-hidden="true" /> {t("Refresh explorer")}</button>
           <button className="button button-secondary" type="button" disabled={busy} onClick={() => void disconnect()}>
@@ -87,9 +97,14 @@ export function ExplorerDatabase({ target, profileName, profileColor, active, bu
         </div>
       </div>
       {error && <div className="error" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
-      <div className="explorer-database-tree" id={treeId} hidden={!open}>
-        {open&&<Administration scope={scope} label={endpoint+"/"+target.database} database={target.database} onOpen={onOpenRelation}/>}
-        <CatalogExplorer scope={scope} revision={revision} onOpenRelation={onOpenRelation} onShowRelation={onShowRelation} />
+      <div className="explorer-database-tree" id={treeId} hidden={!expanded}>
+        {expandedAt === collapse && <CatalogExplorer scope={scope} revision={revision} current={current} recent={recent}
+          favorites={favorites ?? temporary} toggleFavorite={favorites ? toggleFavorite : item => setTemporary(items => {
+            const rest = items.filter(entry => entry.schema !== item.schema || entry.name !== item.name);
+            return rest.length === items.length ? [...items, item] : rest;
+          })}
+          onOpenRelation={onOpenRelation} onShowRelation={onShowRelation} />}
+        {expanded && <Administration scope={scope} label={endpoint+"/"+target.database} database={target.database} onOpen={onOpenRelation}/>}
       </div>
     </div>
   );

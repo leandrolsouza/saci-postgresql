@@ -60,7 +60,6 @@
 .ai-panel header > strong,
 .ai-connection,
 .ai-byline,
-.ai-summary strong,
 .ai-safety,
 .ai-compose-actions,
 .ai-snippet > div {
@@ -123,6 +122,30 @@
   align-items: center;
   gap: 5px;
   flex-wrap: wrap;
+}
+.ai-cloud-card {
+  border: 1px solid var(--selected-line);
+  border-radius: var(--radius-panel);
+  background: var(--selected);
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.ai-cloud-notice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.ai-cloud-notice > div { flex: 1 1 155px; }
+.ai-cloud-notice small { display: block; margin-top: 3px; }
+.ai-cloud-consent { display: grid; gap: 6px; }
+.ai-config .ai-cloud-consent label {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0;
+  border: 0;
 }
 .ai-panel button:not(.button) {
   display: inline-flex;
@@ -311,7 +334,28 @@
   outline: 0;
 }
 .ai-compose-actions {
+  position: relative;
   gap: 12px;
+}
+.ai-compose-actions [role="tooltip"] {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 2;
+  width: min(320px, 100%);
+  padding: 9px 12px;
+  border: 1px solid var(--border-control);
+  border-radius: 8px;
+  background: var(--paper);
+  box-shadow: 0 4px 14px var(--shadow);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+.ai-auto:is(:hover, :has(:focus-visible)) + [role="tooltip"] {
+  display: block;
 }
 .ai-panel .ai-send {
   margin-left: auto;
@@ -505,14 +549,45 @@
 .ai-sql pre {
   margin-bottom: 6px;
 }
-.ai-summary {
-  display: grid;
-  gap: 3px;
-  border-left: 3px solid var(--status-active);
-  background: var(--surface);
-  padding: 8px 10px;
-  overflow-wrap: anywhere;
+.ai-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 3px 2px;
 }
+.ai-tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 0 0 auto;
+  max-width: min(170px, 70%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--muted);
+}
+.ai-tab:has([aria-selected="true"]) {
+  background: var(--selected);
+  border-color: var(--selected-line);
+  color: var(--accent);
+}
+.ai-panel .ai-tab button:not(.button) {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  padding: 6px;
+}
+.ai-panel .ai-tab [role="tab"] {
+  min-width: 0;
+  padding-left: 9px;
+}
+.ai-tab span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ai-tab [aria-selected="true"] { font-weight: 650; }
 .result-content > .ai-report {
   overflow: auto;
   padding: 14px;

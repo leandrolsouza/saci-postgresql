@@ -96,7 +96,8 @@ it("keeps remote providers disabled on a new connection", () => {
   });
   const view = render(<Panel {...props} scope={props.scope} memory={new Map()} />);
   expect(calls("ai_models")).toHaveLength(0);
-  expect(view.getByText("Select a local provider or allow cloud access.")).toBeTruthy();
+  expect(view.getByText("Cloud access required")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Allow cloud" }).classList.contains("button-primary")).toBe(true);
   expect(calls("ai_chat")).toHaveLength(0);
 });
 
@@ -164,7 +165,7 @@ it("isolates messages, attachments and exports by conversation and confirms dele
   send(prompt);
   fireEvent.click(await view.findByText("Attach for analysis"));
   click("New conversation");
-  expect(view.queryByText(prompt)).toBeNull();
+  expect(view.container.querySelector(".ai-question")).toBeNull();
   expect(view.queryByText(/Sending up to/)).toBeNull();
   send("Receita mensal");
   await view.findByText("Attach for analysis");
@@ -172,7 +173,7 @@ it("isolates messages, attachments and exports by conversation and confirms dele
   expect(data.history).toEqual([]);
   expect(data.sample).toBeUndefined();
   click("Recent conversations");
-  click(/quantos clientes/);
+  click(/^quantos clientes/);
   expect(view.getByText(/Sending up to/)).toBeTruthy();
   click("More options");
   vi.mocked(invoke).mockResolvedValueOnce(true);
@@ -185,8 +186,8 @@ it("isolates messages, attachments and exports by conversation and confirms dele
   click("Confirm deletion");
   click("Recent conversations");
   expect(view.queryByText(prompt)).toBeNull();
-  click(/Receita mensal/);
-  expect(view.getByText("Receita mensal")).toBeTruthy();
+  click(/^Receita mensal/);
+  expect(view.container.querySelector(".ai-question")?.textContent).toBe("Receita mensal");
 });
 
 it("loads legacy encrypted turns as a single conversation and retains them when starting another", async () => {
@@ -203,15 +204,45 @@ it("loads legacy encrypted turns as a single conversation and retains them when 
     throw Error(name);
   });
   const view = render(<Panel {...props} profile="profile" memory={new Map()} />);
-  await view.findByText("Antiga");
+  await view.findByText("Resposta");
   fireEvent.click(view.getByRole("button", { name: "New conversation" }));
-  expect(view.queryByText("Antiga")).toBeNull();
+  expect(view.queryByText("Resposta")).toBeNull();
   const saved = JSON.parse((calls("ai_history").at(-1)?.[1] as { save: string }).save);
   expect(saved.turns).toEqual(turns);
   expect(saved.activeId).not.toBe("legacy");
+  expect(saved.openIds).toEqual(["legacy", saved.activeId]);
   fireEvent.click(view.getByRole("button", { name: "Recent conversations" }));
-  fireEvent.click(view.getByRole("button", { name: /Antiga/ }));
+  fireEvent.click(view.getByRole("button", { name: /^Antiga/ }));
   expect(view.getByText("Resposta")).toBeTruthy();
+});
+
+it("restores open tabs and reopens a closed conversation from encrypted history", async () => {
+  change({
+    enabled: true, preferred: "qa", providers: [provider],
+    connections: { db: { ...defaults, metadata: false, history: true } },
+  });
+  const turns = ["First", "Second", "Third"].map((question, index) => ({
+    id: String(index), conversationId: question, question, answer: "Reply " + index, at: index, model: "QA", sql: "",
+  }));
+  let stored = JSON.stringify({ connection: "db", activeId: "Second", openIds: ["First", "Second"], turns });
+  vi.mocked(invoke).mockImplementation(async (name, args) => {
+    if (name === "ai_models") return ["local"];
+    if (name === "ai_history") {
+      stored = (args as { save?: string }).save ?? stored;
+      return stored;
+    }
+    throw Error(name);
+  });
+  const view = render(<Panel {...props} profile="profile" memory={new Map()} />);
+  await view.findByText("Reply 1");
+  expect(view.getAllByRole("tab")).toHaveLength(2);
+  fireEvent.click(view.getByRole("button", { name: "Close chat · Second" }));
+  expect(view.getByText("Reply 0")).toBeTruthy();
+  expect(JSON.parse(stored).openIds).toEqual(["First"]);
+  fireEvent.click(view.getByRole("button", { name: "Recent conversations" }));
+  fireEvent.click(view.getByRole("button", { name: /^Third/ }));
+  expect(view.getByText("Reply 2")).toBeTruthy();
+  expect(JSON.parse(stored)).toMatchObject({ activeId: "Third", openIds: ["First", "Third"], turns });
 });
 
 it("formats Markdown answers without activating remote resources or HTML", async () => {
@@ -255,4 +286,37 @@ it("configures Bedrock by region and keeps the API key out of local settings", a
     key: "dummy-only-for-qa",
   });
   expect(localStorage.getItem("saci.ai.v1")).not.toContain("dummy-only-for-qa");
+});
+
+it("authorizes only the active connection after saving a cloud provider", async () => {
+  const other = { ...defaults, schema: "audit" };
+  const active = { ...defaults, metadata: false };
+  change({ providers: [provider], preferred: provider.id, enabled: true, connections: { db: active, other } });
+  const view = render(<AiSettings connection={{ key: "db", name: "QA" }} />);
+  const saved = () => JSON.parse(localStorage.getItem("saci.ai.v1") ?? "{}");
+  expect(view.queryByRole("checkbox", { name: "Allow cloud for QA" })).toBeNull();
+
+  fireEvent.change(view.getByLabelText("Edit provider"), { target: { value: "" } });
+  fireEvent.change(view.getByLabelText("API"), { target: { value: "OpenAI" } });
+  fireEvent.change(view.getByLabelText("API key"), { target: { value: "synthetic-key" } });
+  const consent = view.getByRole("checkbox", { name: "Allow cloud for QA" }) as HTMLInputElement;
+  expect(consent.checked).toBe(false);
+  fireEvent.click(consent);
+  fireEvent.click(view.getByRole("button", { name: "Test & list models" }));
+  await view.findByText("Connected · Models 1");
+  expect(saved().connections).toEqual({ db: active, other });
+
+  vi.mocked(invoke).mockRejectedValueOnce("Could not store key");
+  const save = view.getByRole("button", { name: "Save and allow cloud" });
+  fireEvent.click(save);
+  await view.findByText("Could not store key");
+  expect(saved().connections).toEqual({ db: active, other });
+
+  vi.mocked(invoke).mockResolvedValueOnce(null);
+  fireEvent.click(save);
+  await view.findByText("Provider saved");
+  expect(view.getByText("Cloud access enabled for QA")).toBeTruthy();
+  const cloud = saved().providers.find((p: { kind: string }) => p.kind === "OpenAI");
+  expect(saved().connections).toEqual({ db: { ...active, access: "any", provider: cloud.id }, other });
+  expect(saved().preferred).toBe(provider.id);
 });

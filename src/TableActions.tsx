@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { ArrowDownLeft, ArrowUpRight, Boxes, ChevronRight, Copy, Download, FileCode2, Table2, Upload, X, Undo2 } from "lucide-react";
+import { relationTypes } from "./catalog";
 import { report } from "./Admin";
 import { ident, qualified } from "./gridTools";
 import { t } from "./i18n";
@@ -34,7 +36,7 @@ export function ExtraObjects({ scope }: { scope: CatalogScope }) {
         }
       }}
     >
-      <summary>{t("More objects")}</summary>
+      <summary><ChevronRight size={12}/><Boxes size={14}/>{t("More objects")}</summary>
       {error ? (
         <p role="alert">{error}</p>
       ) : !items ? (
@@ -53,7 +55,7 @@ export function ExtraObjects({ scope }: { scope: CatalogScope }) {
             return (
               <details key={kind}>
                 <summary>
-                  {title} ({rows.length})
+                  <ChevronRight size={12}/>{title} ({rows.length})
                 </summary>
                 {rows.map((r, i) => (
                   <p key={i}>{r.name}</p>
@@ -78,6 +80,12 @@ export function templates(r: RelationDetails) {
     DDL: r.ddl,
   };
 }
+function identifierLabel(name: string) {
+  return name.split("_").map((part, i) => (
+    <Fragment key={i}>{i > 0 && <>_<wbr /></>}{part}</Fragment>
+  ));
+}
+
 export function TableActions({
   scope,
   relation,
@@ -92,8 +100,9 @@ export function TableActions({
   details?: (r: CatalogRelation) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const [node, setNode] = useState<Node>(relation),
-    [links, setLinks] = useState<Link[]>([]),
+    [links, setLinks] = useState<Link[]>(),
     [deps, setDeps] = useState<Entry[]>([]);
   const [info, setInfo] = useState<RelationDetails>(),
     [sql, setSql] = useState(""),
@@ -111,7 +120,7 @@ export function TableActions({
     setSql("");
     setError("");
     setMessage("");
-    setLinks([]);
+    setLinks(undefined);
     setDeps([]);
     function fail(e: unknown) {
       if (!stale) setError(String(e));
@@ -151,25 +160,32 @@ export function TableActions({
       setSaving(false);
     }
   }
+  function navigate(next: Node) {
+    setNode(next);
+    heading.current?.focus();
+    dialog.current?.scrollTo(0, 0);
+  }
   const edges = (out: boolean) =>
-    links
+    (links ?? [])
       .filter((l) => (out ? l.fromOid : l.toOid) === node.oid)
       .map((l) => {
         const next = out
           ? { oid: l.toOid, schema: l.toSchema, name: l.toTable }
           : { oid: l.fromOid, schema: l.fromSchema, name: l.fromTable };
         return (
-          <button key={l.name + ":" + next.oid} disabled={saving} onClick={() => setNode(next)}>
-            <strong>
-              {next.schema}.{next.name}
-            </strong>
-            <small>{l.name}</small>
-            <small>
-              {l.fromColumns.join(", ")} → {l.toColumns.join(", ")}
-            </small>
+          <button className="relation-link" key={l.name + ":" + next.oid} disabled={saving} onClick={() => navigate(next)}>
+            <Table2 size={15} aria-hidden="true" />
+            <span>
+              <strong><span>{next.schema}.</span>{identifierLabel(next.name)}</strong>
+              <code>{l.fromColumns.join(", ")} → {l.toColumns.join(", ")}</code>
+              <small title={l.name}>{identifierLabel(l.name)}</small>
+            </span>
+            <ChevronRight size={15} aria-hidden="true" />
           </button>
         );
       });
+  const incoming = edges(false);
+  const outgoing = edges(true);
   return (
     <dialog
       ref={dialog}
@@ -180,23 +196,31 @@ export function TableActions({
         if (saving) e.preventDefault();
       }}
     >
-      <div className="cell-dialog-header">
-        <h2>{qualified(node)}</h2>
-        <button disabled={saving} onClick={close}>
-          {t("Close")}
+      <header className="object-header">
+        <Table2 className="object-symbol" size={22} aria-hidden="true" />
+        <div className="object-identity">
+          <h2 ref={heading} tabIndex={-1} title={qualified(node)}><span>{node.schema}.</span>{identifierLabel(node.name)}</h2>
+          <div>{info ? relationTypes[info.kind] : t("Table actions")}</div>
+        </div>
+        <button className="icon-button" title={t("Copy qualified name")} aria-label={t("Copy qualified name")}
+          onClick={() => void copy(qualified(node))}><Copy size={16} /></button>
+        <button className="icon-button" disabled={saving} onClick={close} title={t("Close")} aria-label={t("Close")}>
+          <X size={18} />
         </button>
-      </div>
-      <nav>
+      </header>
+      <nav aria-label={t("Table actions")}>
         <button
+          className="button button-primary"
           disabled={!open || saving}
           onClick={() => {
             close();
             open?.({ schema: node.schema, name: node.name });
           }}
         >
-          {t("Open data")}
+          <Table2 size={15} />{t("Open data")}
         </button>
         <button
+          className="button button-secondary"
           disabled={!details || saving || !info}
           onClick={() => {
             if (info) {
@@ -205,81 +229,79 @@ export function TableActions({
             }
           }}
         >
-          {t("Details and DDL")}
+          <FileCode2 size={15} />{t("Details and DDL")}
         </button>
-        <button onClick={() => void copy(qualified(node))}>{t("Copy qualified name")}</button>
-        <button
+        <button className="button button-secondary" title={t("Import CSV / XLSX")} aria-label={t("Import CSV / XLSX")}
           disabled={saving || !open || !info || !["r", "p"].includes(info.kind)}
           onClick={() => {
             close();
             open?.({ schema: node.schema, name: node.name, importRows: true });
           }}
         >
-          {t("Import CSV / XLSX")}
+          <Upload size={15} />{t("Import")}
         </button>
+        <div className="table-export">
+          <select
+            aria-label={t("Export format")}
+            value={format}
+            disabled={saving}
+            onChange={(e) => setFormat(e.target.value)}
+          >
+            <option value="csv">CSV</option>
+            <option value="json">JSON</option>
+            <option value="xlsx">XLSX</option>
+          </select>
+          <button className="button button-secondary" disabled={saving} onClick={() => void save()} title={t("Export table")} aria-label={t("Export table")}>
+            <Download size={15} />{saving ? t("Saving…") : t("Export")}
+          </button>
+        </div>
       </nav>
-      <nav>
-        {info &&
-          Object.entries(templates(info)).map(([key, value]) => (
-            <button
-              key={key}
-              onClick={() => {
-                setSql(value);
-                setMessage("");
-              }}
-            >
+      <div className="table-body">
+        {error && <p role="alert">{error}</p>}
+        <span role="status">{message}</span>
+        {info && <div className="table-templates" role="group" aria-label={t("SQL templates")}>
+          <h3>{t("SQL templates")}</h3>
+          {Object.entries(templates(info)).map(([key, value]) => (
+            <button key={key} aria-pressed={!!sql && sql === value}
+              onClick={() => { setSql(sql === value ? "" : value); setMessage(""); }}>
               {key}
             </button>
           ))}
-        <select
-          aria-label={t("Export format")}
-          value={format}
-          disabled={saving}
-          onChange={(e) => setFormat(e.target.value)}
-        >
-          <option value="csv">CSV</option>
-          <option value="json">JSON</option>
-          <option value="xlsx">XLSX</option>
-        </select>
-        <button disabled={saving} onClick={() => void save()}>
-          {saving ? t("Saving…") : t("Export table")}
-        </button>
-      </nav>
-      {error && <p role="alert">{error}</p>}
-      <span role="status">{message}</span>
-      {sql && (
-        <>
-          <pre>{sql}</pre>
-          <button onClick={() => void copy(sql)}>{t("Copy SQL")}</button>
-        </>
-      )}
-      <h3>{t("Relationships")}</h3>
-      <div className="relation-map">
-        <div>
-          <small>{t("Referenced by")}</small>
-          {edges(false)}
+          {sql && <button className="button button-secondary" onClick={() => void copy(sql)}>
+            <Copy size={14} />{t("Copy SQL")}
+          </button>}
+        </div>}
+        {sql && <pre tabIndex={0}>{sql}</pre>}
+        <div className="relation-heading">
+          <h3>{t("Relationships")}</h3>
+          {node !== relation && (
+            <button disabled={saving} onClick={() => navigate(relation)}>
+              <Undo2 size={14} />{relation.schema}.{relation.name}
+            </button>
+          )}
         </div>
-        <strong>→ {node.name} →</strong>
-        <div>
-          <small>{t("References")}</small>
-          {edges(true)}
-        </div>
+        {!links && !error && <p role="status">{t("Loading…")}</p>}
+        {links && <div className="relation-map">
+          <section>
+            <h4><ArrowDownLeft size={16} />{t("Referenced by")}<span>{incoming.length}</span></h4>
+            {incoming.length ? incoming : <p>{t("No incoming references")}</p>}
+          </section>
+          <section>
+            <h4><ArrowUpRight size={16} />{t("References")}<span>{outgoing.length}</span></h4>
+            {outgoing.length ? outgoing : <p>{t("No outgoing references")}</p>}
+          </section>
+        </div>}
+        <details key={node.oid}>
+          <summary>
+            {t("Dependencies")} ({deps.length})
+          </summary>
+          {deps.map((d, i) => (
+            <p key={i}>
+              {d.kind === "out" ? "→" : "←"} {d.name}
+            </p>
+          ))}
+        </details>
       </div>
-      {node !== relation && (
-        <button disabled={saving} onClick={() => setNode(relation)}>
-          ↩ {relation.schema}.{relation.name}
-        </button>
-      )}
-      <details>
-        <summary>
-          {t("Dependencies")} ({deps.length})
-        </summary>
-        {deps.map((d, i) => (
-          <p key={i}>
-            {d.kind === "out" ? "→" : "←"} {d.name}
-          </p>
-        ))}
-      </details>
     </dialog>
   );
 }

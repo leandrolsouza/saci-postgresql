@@ -1,3 +1,4 @@
+import { Upload } from "lucide-react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useEffect,type RefObject,useRef, useState } from "react";
 import { t } from "./i18n";
@@ -65,6 +66,7 @@ export function GridImport({autoOpen,
       <button
         type="button"
         className="button button-secondary"
+        title={t("Import")} aria-label={t("Import")}
         disabled={disabled}
         onClick={() => {
           configure([], true);
@@ -72,7 +74,7 @@ export function GridImport({autoOpen,
           dialog.current?.showModal();
         }}
       >
-        {t("Import")}
+        <Upload size={15} aria-hidden="true" /><span>{t("Import")}</span>
       </button>
       <dialog ref={dialog} className="cell-dialog import-grid">
         <form method="dialog" className="cell-dialog-header">

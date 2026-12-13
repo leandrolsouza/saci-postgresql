@@ -1,3 +1,4 @@
+import { ChevronRight, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { CatalogScope, RelationTarget } from "./catalog";
@@ -168,7 +169,7 @@ export function Administration({
   return (
     <>
       <details className="admin-links">
-        <summary>{t("Administration")}</summary>
+        <summary><ChevronRight size={12}/><Settings2 size={14}/>{t("Administration")}</summary>
         {Object.entries(tabs).map(([key, title]) => (
           <button type="button" key={key} onClick={() => change(key as Section)}>
             {title}

@@ -51,7 +51,7 @@ const noSnippets: LibraryEntry[] = [];
 const editorSize = { min: 22, max: 65, step: 4, unit: "%" } as const;
 const defaultEditorPercent = 40;
 const sidebarSize = { min: 196, max: 380, step: 16, unit: "px" } as const;
-const defaultSidebarWidth = 216;
+const defaultSidebarWidth = 260;
 
 type TabConnection = { profileId: string } | { target: ConnectionTarget };
 
@@ -235,6 +235,12 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   const [editing,setEditing] = useState<LibraryEntry>();
   const [imports,setImports] = useState<{ name:string; target:ConnectionTarget }[]>([]);
   const [favoriteProfiles,setFavoriteProfiles] = useState(savedWorkspace?.favoriteProfiles ?? []);
+  const [favoriteObjects, setFavoriteObjects] = useState(savedWorkspace?.favoriteObjects ?? []);
+  const [recentObjects, setRecentObjects] = useState<Record<string, RelationTarget[]>>({});
+  function rememberObject(key: string, { schema, name }: RelationTarget) {
+    setRecentObjects(previous => ({ ...previous, [key]: [{ schema, name },
+      ...(previous[key] ?? []).filter(item => item.schema !== schema || item.name !== name)].slice(0, 6) }));
+  }
   const [recentProfiles,setRecentProfiles] = useState(savedWorkspace?.recentProfiles ?? []);
   const [changes,setChanges] = useState<Record<number,number>>({});
   const report = useCallback((id:number,count:number) => setChanges(prev => ({...prev,[id]:count})),[]);
@@ -266,7 +272,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   const policy = policyFor(activeTab);
   const privateTab = (tab: QueryTab) => !!tab.privateTab || policyFor(tab).private;
   const workspaceLayout = {
-    encrypted, library, favoriteProfiles, recentProfiles,
+    encrypted, library, favoriteProfiles, recentProfiles, favoriteObjects,
     activeId: workspace.activeId,
     nextId: workspace.nextId,
     sidebarOpen,
@@ -361,6 +367,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   }
 
   function openRelation(database: DatabaseConnection, relation: RelationTarget) {
+    rememberObject(database.session.connectionId, relation);
     focusActiveTab.current = true;
     setWorkspace((current) => {
       const existing = current.tabs.find((tab) => tab.activity !== "closing" &&
@@ -902,7 +909,12 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   }
 
   function objectSource(database: DatabaseConnection): ObjectSource {
-    return { key: database.key, scope: database.session, label: connectionLabel(database) };
+    const policy = database.info.target.policy;
+    const profile = database.profileId ? profilesById.get(database.profileId) : undefined;
+    return {
+      key: database.key, scope: database.session, label: connectionLabel(database),
+      environment: environmentLabel(policy), color: environmentColor(policy) ?? profile?.color ?? undefined,
+    };
   }
 
   function openObjectSearch(database?: DatabaseConnection) {
@@ -914,6 +926,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   }
 
   function showObject(selection: ObjectSelection) {
+    rememberObject(selection.source.scope.connectionId, selection.relation);
     ++objectRequest.current;
     setObjectNotice("");
     setObjectCatalog(selection);
@@ -1374,7 +1387,8 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
 
       <div className="layout" data-ai={aiOpen} data-sidebar-open={sidebarOpen} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
         <aside className="sidebar" id="catalog-sidebar" aria-label={t("Database explorer")} hidden={!sidebarOpen}>
-          <ExplorerPanel onSearch={databases.length ? () => openObjectSearch() : undefined}>
+          <ExplorerPanel onSearch={databases.length ? () => openObjectSearch() : undefined}
+            onRefresh={() => setDatabases(items => items.map(item => ({ ...item, catalogRevision: item.catalogRevision + 1 })))}>
             {databases.length === 0 && <div className="start-connection">
               <button className="button button-primary" onClick={()=>chooseConnection("new")}><Plus size={15}/>{t("New connection")}</button>
               <button className="button button-secondary" onClick={()=>setConnectionManager({})}>{t("Manage connections")}</button>
@@ -1383,7 +1397,19 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
             <div className="explorer-connections">
               {databases.map((database) => {
                 const profile = database.profileId ? profilesById.get(database.profileId) : undefined;
+                const savedId = database.info.target.policy?.private ? undefined : database.profileId;
                 return <ExplorerDatabase key={database.key} target={database.info.target} profileName={profile?.name ?? database.info.profileName}
+                  revision={database.catalogRevision}
+                  current={selectedKey === database.key ? activeTab.dataView : undefined}
+                  recent={recentObjects[database.session.connectionId] ?? []}
+                  favorites={savedId ? favoriteObjects.filter(([id]) => id === savedId).map(([, schema, name]) => ({ schema, name })) : undefined}
+                  toggleFavorite={({schema, name}) => {
+                    if (!savedId) return;
+                    setFavoriteObjects(items => {
+                      const rest = items.filter(([id, s, n]) => id !== savedId || s !== schema || n !== name);
+                      return rest.length === items.length ? [...items, [savedId, schema, name]] : rest;
+                    });
+                  }}
                   profileColor={profile?.color ?? undefined}
                   active={selectedKey === database.key} visible={sidebarOpen}
                   busy={connecting || Boolean(disconnecting) || workspace.tabs.some((tab) => tab.activity === "closing") ||
@@ -1713,6 +1739,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
       {tool==="rename" && <Rename title={titleOf(activeTab)} close={closeTool} save={title=>updateTab(activeTab.id,{title})}/>}
       {(tool === "settings" || tool === "ai" || tool === "format") && <SettingsDialog
         close={closeTool} initial={tool === "settings" ? "general" : tool} commands={commands}
+        aiConnection={activeConnectionLabel ? { key: aiKey, name: activeConnectionLabel } : undefined}
         mode={mode} changeMode={changeMode} changeLocale={value => setLocale(changeLanguage(value))}
         change={changePreferences} storageError={settingsError} encrypted={encrypted}
         changeEncrypted={loadError ? undefined : setEncrypted}
@@ -1729,7 +1756,16 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
           profileStatuses={profileStatuses} activeDatabase={databaseName}
           onClose={() => setConnectionManager(null)} onConnection={connectDatabase} />
       )}
-      {objectCatalog && <ObjectCatalog view={objectCatalog} onSelect={showObject} onClose={() => setObjectCatalog(undefined)} />}
+      {objectCatalog && <ObjectCatalog view={objectCatalog} onSelect={showObject} onClose={() => setObjectCatalog(undefined)}
+        onOpen={(source, details) => {
+          const database = databasesByKey.get(source.key);
+          openCopy({
+            initialSql: details.ddl, title: `DDL · ${details.schema}.${details.name}`,
+            connection: database && tabConnection(database),
+            privateTab: privateTab(activeTab) || database?.info.target.policy?.private,
+          });
+          setObjectCatalog(undefined);
+        }} />}
       {historyOpen && <QueryHistory onPrune={()=>setWorkspace(w=>({...w,tabs:w.tabs.map(tab=>({...tab,samples:undefined}))}))} onFavorite={favorite} initialConnection={historyConnection} connectionKey={historyConnectionKey}
         onRestore={restoreHistoryEntry} onClose={() => setHistoryOpen(false)} />}
       <dialog className="analyze-dialog" ref={analyzeDialog} aria-labelledby="analyze-title" aria-describedby="analyze-description"

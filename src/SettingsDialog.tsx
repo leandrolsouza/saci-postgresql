@@ -9,12 +9,13 @@ import { bounds, defaults, fonts, nullLabels, PreferencesContext, scales, type P
 import { language, t } from "./i18n";
 import type { ThemeMode } from "./theme";
 import type { Versions } from "./Startup";
-import { AiSettings } from "./ai/settings";
+import { AiSettings, type AiConnection } from "./ai/settings";
 import { Sparkles } from "lucide-react";
 import "./settings.css";
 
 type Props = {
   initial: "general" | "format" | "ai";
+  aiConnection?: AiConnection;
   commands: Command[];
   close: () => void;
   change: (value: Preferences) => void;
@@ -179,7 +180,7 @@ export function SettingsDialog(props: Props) {
       {row(t("Require TLS"), toggle("tls"))}
       <button className="button button-secondary" onClick={props.profiles}>{t("Manage connections")}<ArrowUpRight size={15}/></button>
     </> },
-    { id: "ai", title:"Saci AI",icon:Sparkles,terms:["OpenAI","Claude","Gemini","Grok","Ollama","IA"],body:<AiSettings/> },
+    { id: "ai", title:"Saci AI",icon:Sparkles,terms:["OpenAI","Claude","Gemini","Grok","Ollama","IA"],body:<AiSettings connection={props.aiConnection}/> },
     { id: "privacy", title: t("Privacy"), icon: Shield, terms: [t("Encrypt workspace"), t("Manage history and retention"), t("Query history")], body: desktop ? <>
       {row(t("Encrypt workspace"), <input type="checkbox" checked={props.encrypted} disabled={!props.changeEncrypted}
         onChange={e => props.changeEncrypted?.(e.target.checked)} />)}

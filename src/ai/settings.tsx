@@ -28,6 +28,19 @@ export const urls = {
 };
 type Kind = keyof typeof urls;
 export type Provider = { id: string; name: string; kind: Kind; url: string; model: string };
+export type AiConnection = { key: string; name: string };
+
+export function isExternalProvider(provider?: Provider) {
+  return !!provider && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(provider.url.trim());
+}
+
+export function cloudDisclosure() {
+  return l(
+    "External providers can receive your questions, recent messages, business rules and selected metadata. Results are shared only when attached. This applies to all cloud providers on this connection.",
+    "Provedores externos podem receber perguntas, mensagens recentes, regras de negócio e metadados selecionados. Resultados só são enviados quando anexados. A permissão vale para todos os provedores externos desta conexão.",
+  );
+}
+
 export type Policy = {
   access: "off" | "local" | "any";
   rules: string;
@@ -100,7 +113,7 @@ export function updatePolicy(key: string, policy: Policy) {
 function create(kind: Kind = "Ollama"): Provider {
   return { id: crypto.randomUUID(), name: kind, kind, url: urls[kind], model: "" };
 }
-export function AiSettings() {
+export function AiSettings({ connection }: { connection?: AiConnection }) {
   const s = useSettings();
   const [draft, set] = useState(() => s.providers.find((p) => p.id === s.preferred) ?? create());
   const existing = s.providers.find((p) => p.id === draft.id);
@@ -111,9 +124,16 @@ export function AiSettings() {
   const [message, note] = useState("");
   const [busy, wait] = useState(false);
   const [removing, confirm] = useState(false);
+  const [cloudConnection, allowCloud] = useState<string>();
+  const external = !!draft.url.trim() && isExternalProvider(draft);
+  const connectionPolicy = connection ? s.connections[connection.key] : undefined;
+  const cloudAlreadyEnabled = connectionPolicy?.access === "any"
+    && (connectionPolicy.provider || s.preferred) === draft.id;
+  const allowOnSave = external && connection && cloudConnection === connection.key && !cloudAlreadyEnabled;
   function select(p: Provider) {
     confirm(false);
     set(p);
+    allowCloud(undefined);
     secret("");
     list([]);
     note("");
@@ -153,8 +173,8 @@ export function AiSettings() {
         if (!provider.model && ids.length) set({ ...provider, model: ids[0] });
         return;
       }
-      const remaining = s.providers.filter((p) => p.id !== provider.id);
       if (type === "remove") {
+        const remaining = s.providers.filter((p) => p.id !== provider.id);
         await invoke("ai_key", { provider, key: "" });
         change({
           providers: remaining,
@@ -177,12 +197,21 @@ export function AiSettings() {
           ));
         }
         if (key.trim()) await invoke("ai_key", { provider, key: key.trim() });
+        const { connections, providers, preferred, enabled } = current;
+        const authorized = allowOnSave ? connection : undefined;
         change({
-          providers: [...remaining, provider],
-          preferred: s.preferred || provider.id,
-          enabled: s.providers.length ? s.enabled : true,
+          providers: [...providers.filter((p) => p.id !== provider.id), provider],
+          preferred: preferred || provider.id,
+          enabled: providers.length ? enabled : true,
+          ...(authorized && {
+            connections: {
+              ...connections,
+              [authorized.key]: { ...(connections[authorized.key] ?? defaults), access: "any", provider: provider.id },
+            },
+          }),
         });
         set(provider);
+        allowCloud(undefined);
         secret("");
         note(l("Provider saved", "Provedor salvo"));
       }
@@ -251,6 +280,7 @@ export function AiSettings() {
                 value={region}
                 onChange={(e) => {
                   set({ ...draft, url: bedrockUrl(e.target.value.trim().toLowerCase()), model: "" });
+                  allowCloud(undefined);
                   list([]);
                   note("");
                 }}
@@ -274,7 +304,10 @@ export function AiSettings() {
             <input
               readOnly={!!existing}
               value={draft.url}
-              onChange={(e) => set({ ...draft, url: e.target.value })}
+              onChange={(e) => {
+                set({ ...draft, url: e.target.value });
+                allowCloud(undefined);
+              }}
             />
           </label>
         )}
@@ -297,12 +330,29 @@ export function AiSettings() {
             <option key={id} value={id} />
           ))}
         </datalist>
+        {external && (connection ? (
+          <div className="ai-cloud-card ai-cloud-consent">
+            {cloudAlreadyEnabled ? (
+              <strong>{l("Cloud access enabled for", "Nuvem autorizada para")} {connection.name}</strong>
+            ) : (
+              <label>
+                <input type="checkbox" checked={cloudConnection === connection.key}
+                  aria-describedby="ai-setup-cloud-description"
+                  onChange={(e) => allowCloud(e.target.checked ? connection.key : undefined)} />
+                <strong>{l("Allow cloud for", "Permitir nuvem para")} {connection.name}</strong>
+              </label>
+            )}
+            {!cloudAlreadyEnabled && <small id="ai-setup-cloud-description">{cloudDisclosure()}</small>}
+          </div>
+        ) : (
+          <small>{l("Connect a database to allow cloud access for that connection.", "Conecte um banco para autorizar a nuvem nessa conexão.")}</small>
+        ))}
         <div className="ai-row">
           <button className="button button-secondary" onClick={() => action("test")}>
             {l("Test & list models", "Testar e listar modelos")}
           </button>
           <button className="button button-primary" onClick={() => action("save")}>
-            {l("Save provider", "Salvar provedor")}
+            {allowOnSave ? l("Save and allow cloud", "Salvar e permitir nuvem") : l("Save provider", "Salvar provedor")}
           </button>
           {existing && (
             <button

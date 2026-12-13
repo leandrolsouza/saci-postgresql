@@ -14,7 +14,6 @@ import {
   ShieldCheck,
   Database,
   Play,
-  CheckCircle2,
   Paperclip,
   Square,
   LockKeyhole,
@@ -22,7 +21,7 @@ import {
 } from "lucide-react";
 import type { CatalogScope } from "../catalog";
 import { catalog, full, metadata, needsReview, splitReply, type Table } from "./context";
-import { defaults, l, updatePolicy, useSettings, type Policy, type Provider } from "./settings";
+import { cloudDisclosure, defaults, isExternalProvider, l, updatePolicy, useSettings, type Policy, type Provider } from "./settings";
 import { report, type Grid, type Turn } from "./Report";
 import { Answer, ChatPane, SqlSnippet, Tools, Welcome } from "./ChatContent";
 import "./ai.css";
@@ -42,7 +41,8 @@ export function suggestions() {
 }
 export type AiExecution = { token: string; cancel: () => void };
 export type AiOutcome = { grid?: Grid; error?: string; elapsedMs: number; cancelled?: boolean };
-export type Conversations = { activeId: string; turns: Turn[] };
+type ChatDraft = { question: string; tool: boolean; attachment?: Grid };
+export type Conversations = { activeId: string; openIds: string[]; turns: Turn[]; drafts: Map<string, ChatDraft> };
 const conversationOf = (turn: Turn) => turn.conversationId ?? "legacy";
 type Props = {
   scope?: CatalogScope;
@@ -75,22 +75,29 @@ export function Panel(p: Props) {
   const cached = p.memory.get(p.session);
   const [all, replace] = useState<Turn[]>(() => cached?.turns ?? []);
   const [activeId, selectChat] = useState(() => cached?.activeId ?? crypto.randomUUID());
+  const [openIds, setOpenIds] = useState(() => cached?.openIds ?? [activeId]);
+  const tabList = useRef<HTMLDivElement>(null);
   const turns = useMemo(() => all.filter((t) => conversationOf(t) === activeId), [all, activeId]);
   const [menu, showMenu] = useState<"history" | "more" | "delete" | null>(null);
   const actions = useRef<HTMLDivElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
-  const drafts = useRef(new Map<string, { question: string; tool: boolean; attachment?: Grid }>());
+  const drafts = useRef(cached?.drafts ?? new Map<string, ChatDraft>());
+  const initialDraft = cached?.drafts.get(activeId);
 
   const [tables, store] = useState<Table[]>([]);
-  const [question, write] = useState("");
-  const [toolDraft, setToolDraft] = useState(false);
+  const [question, write] = useState(initialDraft?.question ?? "");
+  const [toolDraft, setToolDraft] = useState(initialDraft?.tool ?? false);
 
   const [busy, wait] = useState(false);
   const [loadingCatalog, loading] = useState(false);
   const [error, fail] = useState("");
 
-  const [attachment, attach] = useState<Grid>();
+  const [attachment, attach] = useState<Grid | undefined>(initialDraft?.attachment);
+  useLayoutEffect(() => {
+    if (question || attachment) drafts.current.set(activeId, { question, tool: toolDraft, attachment });
+    else drafts.current.delete(activeId);
+  }, [activeId, question, toolDraft, attachment]);
   const reviewOnly = !!attachment || toolDraft || needsReview(question);
   const [ready, loaded] = useState(
     !isTauri() || !policy.history || !p.profile || p.privateTab || p.memory.has(p.session),
@@ -122,16 +129,14 @@ export function Panel(p: Props) {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const cloudDialog = useRef<HTMLDialogElement>(null);
   const [pendingProvider, selectPending] = useState("");
-  const isExternal = (source?: Provider) =>
-    !!source && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(source.url);
-  const restricted = policy.access === "local" && isExternal(configured);
+  const restricted = policy.access === "local" && isExternalProvider(configured);
   function requestCloud(id: string) {
     selectPending(id);
     cloudDialog.current?.showModal();
   }
   function selectProvider(id: string) {
     const next = settings.providers.find((x) => x.id === (id || settings.preferred));
-    if (policy.access === "local" && isExternal(next)) requestCloud(id);
+    if (policy.access === "local" && isExternalProvider(next)) requestCloud(id);
     else set({ provider: id });
   }
   function cancel() {
@@ -182,7 +187,10 @@ export function Panel(p: Props) {
           const saved = raw ? JSON.parse(raw) : [];
           if (saved.connection === p.connection && saved.turns?.length) {
             replace(saved.turns);
-            selectChat(saved.activeId ?? conversationOf(saved.turns.at(-1)));
+            const id = saved.activeId ?? conversationOf(saved.turns.at(-1));
+            const ids: string[] = Array.isArray(saved.openIds) ? saved.openIds : [];
+            setOpenIds([...new Set([...ids.filter((value) => typeof value === "string"), id])]);
+            selectChat(id);
           }
           loaded(true);
         })
@@ -196,7 +204,7 @@ export function Panel(p: Props) {
   }, [ready, remember, p.profile, p.connection]);
   useEffect(() => {
     if (!ready || busy || !scope) return;
-    p.memory.set(p.session, { activeId, turns: all });
+    p.memory.set(p.session, { activeId, openIds, turns: all, drafts: drafts.current });
     if (remember) {
       const history = all
         .filter((t) => !t.shared)
@@ -204,10 +212,10 @@ export function Panel(p: Props) {
         .map(({ grid, elapsedMs, ...t }) => t);
       void invoke("ai_history", {
         id: p.profile,
-        save: history.length ? JSON.stringify({ connection: p.connection, activeId, turns: history }) : "",
+        save: history.length ? JSON.stringify({ connection: p.connection, activeId, openIds, turns: history }) : "",
       }).catch((e) => fail(String(e)));
     }
-  }, [all, activeId, busy, ready, remember, p.profile]);
+  }, [all, activeId, openIds, busy, ready, remember, p.profile]);
   useEffect(() => {
     if (p.draft?.session === p.session) {
       attach(undefined);
@@ -369,22 +377,19 @@ export function Panel(p: Props) {
   }
 
   const canChat = isTauri() && settings.enabled && settings.providers.length > 0 && !!scope;
-  const recent = new Map<string, Turn>();
-  if (menu === "history") {
+  const recent = useMemo(() => {
+    const conversations = new Map<string, { title: string; at: number }>();
     for (const turn of all) {
       const id = conversationOf(turn);
-      const first = recent.get(id) ?? turn;
-      recent.delete(id);
-      recent.set(id, first);
+      const title = conversations.get(id)?.title ?? turn.question;
+      conversations.delete(id);
+      conversations.set(id, { title, at: turn.at });
     }
-  }
-  function switchChat(id: string, remove = false) {
-    if (remove) {
-      replace((old) => old.filter((t) => conversationOf(t) !== activeId));
-      drafts.current.delete(activeId);
-    } else if (turns.length) {
-      drafts.current.set(activeId, { question, tool: toolDraft, attachment });
-    }
+    return conversations;
+  }, [all]);
+
+  function switchChat(id: string, focusTab = false, tabs = openIds) {
+    setOpenIds(tabs.includes(id) ? tabs : [...tabs, id]);
     const draft = drafts.current.get(id);
     selectChat(id);
     write(draft?.question ?? "");
@@ -392,8 +397,40 @@ export function Panel(p: Props) {
     attach(draft?.attachment);
     fail("");
     showMenu(null);
-    input.current?.focus();
+    if (focusTab) document.getElementById(`ai-tab-${id}`)?.focus();
+    else input.current?.focus();
   }
+
+  function closeChat(id: string, remove = false) {
+    const remaining = openIds.filter((open) => open !== id);
+    if (remove) replace((old) => old.filter((turn) => conversationOf(turn) !== id));
+    if (remove || !recent.has(id)) drafts.current.delete(id);
+    if (id !== activeId) {
+      setOpenIds(remaining);
+      return;
+    }
+    const next = remaining[openIds.indexOf(id)] ?? remaining.at(-1) ?? crypto.randomUUID();
+    switchChat(next, false, remaining);
+  }
+
+  function navigateTabs(key: string, id: string) {
+    const index = openIds.indexOf(id);
+    switch (key) {
+      case "ArrowRight": switchChat(openIds[(index + 1) % openIds.length], true); break;
+      case "ArrowLeft": switchChat(openIds.at(index - 1)!, true); break;
+      case "Home": switchChat(openIds[0], true); break;
+      case "End": switchChat(openIds.at(-1)!, true); break;
+      case "Delete": closeChat(id); break;
+      default: return false;
+    }
+    return true;
+  }
+
+  useLayoutEffect(() => {
+    tabList.current?.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView?.({
+      block: "nearest", inline: "nearest",
+    });
+  }, [activeId, openIds, turns.length]);
   useEffect(() => {
     if (thread.current) thread.current.scrollTop = turns.length ? thread.current.scrollHeight : 0;
   }, [activeId]);
@@ -429,7 +466,7 @@ export function Panel(p: Props) {
               }}
             >
               <button
-                disabled={busy || !ready || !turns.length}
+                disabled={busy || !ready}
                 title={l("New conversation", "Nova conversa")}
                 aria-label={l("New conversation", "Nova conversa")}
                 onClick={() => switchChat(crypto.randomUUID())}
@@ -462,15 +499,15 @@ export function Panel(p: Props) {
                     <>
                       <strong>{l("Recent conversations", "Conversas recentes")}</strong>
                       {!recent.size && <small>{l("No conversations yet.", "Nenhuma conversa ainda.")}</small>}
-                      {[...recent].reverse().map(([id, first]) => (
+                      {[...recent].reverse().map(([id, chat]) => (
                         <button
                           key={id}
                           aria-current={id === activeId ? "true" : undefined}
-                          title={first.question}
+                          title={chat.title}
                           onClick={() => switchChat(id)}
                         >
-                          <span>{first.question}</span>
-                          <small>{new Date(first.at).toLocaleString()}</small>
+                          <span>{chat.title}</span>
+                          <small>{new Date(chat.at).toLocaleString()}</small>
                         </button>
                       ))}
                       <small>
@@ -486,7 +523,7 @@ export function Panel(p: Props) {
                     <>
                       <strong>{l("Delete this conversation?", "Excluir esta conversa?")}</strong>
                       <button onClick={() => showMenu("more")}>{l("Cancel", "Cancelar")}</button>
-                      <button onClick={() => switchChat(crypto.randomUUID(), true)}>
+                      <button onClick={() => closeChat(activeId, true)}>
                         <Trash2 size={14} />
                         {l("Confirm deletion", "Confirmar exclusão")}
                       </button>
@@ -551,6 +588,40 @@ export function Panel(p: Props) {
               >
                 <Settings size={16} />
               </button>
+            </div>
+            <div className="ai-tabs" ref={tabList} role="tablist" aria-label={l("Conversations", "Conversas")}>
+              {openIds.map((id, index) => {
+                const title = recent.get(id)?.title ?? `${l("Chat", "Conversa")} ${index + 1}`;
+                return (
+                  <div key={id} role="presentation" className="ai-tab">
+                    <button
+                      role="tab"
+                      id={`ai-tab-${id}`}
+                      aria-selected={id === activeId}
+                      aria-controls="ai-thread"
+                      tabIndex={id === activeId ? 0 : -1}
+                      disabled={busy || !ready}
+                      title={title}
+                      onClick={() => switchChat(id, true)}
+                      onKeyDown={(event) => {
+                        if (navigateTabs(event.key, id)) event.preventDefault();
+                      }}
+                    >
+                      <span>{title}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`${l("Close chat", "Fechar conversa")} · ${title}`}
+                      title={l("Close chat", "Fechar conversa")}
+                      disabled={busy || !ready}
+                      tabIndex={-1}
+                      onClick={() => closeChat(id)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
             <div className="ai-privacy" id="ai-privacy" hidden={!privacyOpen}>
               <fieldset disabled={busy}>
@@ -662,10 +733,7 @@ export function Panel(p: Props) {
               <h2 id="cloud-title">{l("Allow cloud AI?", "Permitir o uso de IA na nuvem?")}</h2>
               <p id="cloud-description">
                 <strong>{p.name}</strong> ·{" "}
-                {l(
-                  "External providers can receive your questions, recent messages, business rules and selected metadata. Results are shared only when attached. This applies to all cloud providers on this connection.",
-                  "Provedores externos podem receber perguntas, mensagens recentes, regras de negócio e metadados selecionados. Resultados só são enviados quando anexados. A permissão vale para todos os provedores externos desta conexão.",
-                )}
+                {cloudDisclosure()}
               </p>
               <div className="dialog-actions">
                 <button className="button button-secondary" onClick={() => cloudDialog.current?.close()}>
@@ -682,15 +750,14 @@ export function Panel(p: Props) {
                 </button>
               </div>
             </dialog>
-            {restricted && (
-              <div className="ai-row">
-                <small>
-                  {l(
-                    "Select a local provider or allow cloud access.",
-                    "Escolha um provedor local ou permita a nuvem.",
-                  )}
-                </small>
-                <button disabled={busy} onClick={() => requestCloud(policy.provider)}>
+            {restricted && configured && (
+              <div className="ai-cloud-card ai-cloud-notice">
+                <div role="status">
+                  <strong>{l("Cloud access required", "Acesso à nuvem necessário")}</strong>
+                  <small>{configured.name} {l("is an external provider.", "é um provedor externo.")}</small>
+                </div>
+                <button type="button" className="button button-primary" disabled={busy}
+                  onClick={() => requestCloud(policy.provider)}>
                   {l("Allow cloud", "Permitir nuvem")}
                 </button>
               </div>
@@ -699,7 +766,7 @@ export function Panel(p: Props) {
               <small>{l("AI disabled in Context & privacy.", "IA desativada em Contexto e privacidade.")}</small>
             )}
             {error && <p role="alert">{error}</p>}
-            <div ref={thread} className="ai-thread">
+            <div ref={thread} className="ai-thread" id="ai-thread" role="tabpanel" aria-labelledby={`ai-tab-${activeId}`}>
               {!turns.length && (
                 <Welcome
                   choose={(q) => {
@@ -724,24 +791,6 @@ export function Panel(p: Props) {
                   {t.sql && (
                     <>
                       <SqlSnippet sql={t.sql} fail={fail} />
-                      {t.grid && (
-                        <div className="ai-summary" role="status">
-                          <strong>
-                            <CheckCircle2 size={14} />
-                            {t.title || l("Query complete", "Consulta concluída")}
-                          </strong>
-                          {t.grid.rows.length === 1 && t.grid.columns.length === 1 && !t.grid.truncated && (
-                            <span>
-                              {t.grid.columns[0].replaceAll("_", " ")} · <b>{t.grid.rows[0][0] ?? "NULL"}</b>
-                            </span>
-                          )}
-                          <small>
-                            {t.grid.rows.length}
-                            {t.grid.truncated ? "+" : ""}{" "}
-                            {t.grid.rows.length === 1 ? l("row", "linha") : l("rows", "linhas")} · {t.elapsedMs} ms
-                          </small>
-                        </div>
-                      )}
                       <div className="ai-row">
                         <button disabled={busy || !active} onClick={() => execute(t)}>
                           <Play size={13} />
@@ -885,12 +934,19 @@ export function Panel(p: Props) {
                     <input
                       type="checkbox"
                       role="switch"
+                      aria-describedby="ai-auto-tip"
                       checked={policy.auto}
                       disabled={busy || !active}
                       onChange={(e) => set({ auto: e.target.checked })}
                     />
                     {l("Auto-run", "Execução automática")}
                   </label>
+                  <span id="ai-auto-tip" role="tooltip">
+                    {l(
+                      "When you ask for data, Saci runs a read-only query automatically and shows the results in the editor. Turn this off to review the SQL before clicking Run. Requests for SQL or explanations always stay in review.",
+                      "Ao pedir dados, o Saci executa uma consulta de leitura automaticamente e mostra o resultado no editor. Desative para revisar o SQL antes de clicar em Executar. Pedidos de código ou explicações sempre ficam para revisão.",
+                    )}
+                  </span>
 
                   {busy ? (
                     <button
