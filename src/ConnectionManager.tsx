@@ -259,14 +259,16 @@ export function ConnectionManager({
             <ul>
               {profiles.map((profile) => {
                 const status = profileStatuses.get(profile.id);
+                const profileLabel = [profile.name, environmentLabel(profile.target.policy)].filter(Boolean).join(" ");
+                const profileAddress = `${profile.target.database} · ${profile.target.host}:${profile.target.port}`;
                 return (
                   <li key={profile.id}>
                     <button className="connection-profile" type="button" aria-pressed={selected?.id === profile.id}
                       disabled={controlsBusy || editing} onClick={() => selectProfile(profile.id)}>
                       <Database size={15} aria-hidden="true" />
                       <span className="connection-profile-text">
-                        <strong data-connection-color={environmentColor(profile.target.policy) ?? profile.color ?? undefined}>{profile.name} {environmentLabel(profile.target.policy)}</strong>
-                        <small>{profile.target.database} · {profile.target.host}:{profile.target.port}</small>
+                        <strong title={profileLabel} data-connection-color={environmentColor(profile.target.policy) ?? profile.color ?? undefined}>{profileLabel}</strong>
+                        <small title={profileAddress}>{profileAddress}</small>
                         {status && <span className="connection-profile-status" data-status={status}>
                           {status === "active" ? t("Active") : t("Connected")}
                         </span>}

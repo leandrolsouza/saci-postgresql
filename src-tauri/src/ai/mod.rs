@@ -9,7 +9,7 @@ use crate::{
 };
 use provider::Provider;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, path::PathBuf, time::Duration};
 use tauri::{ipc::Channel, AppHandle, Manager, State, WebviewWindow};
 use tokio::sync::{oneshot, Mutex};
 use uuid::Uuid;
@@ -38,18 +38,32 @@ fn cancelled() -> String {
     tr("Cancelled", "Cancelado").into()
 }
 
+fn provider_key_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app
+        .path()
+        .app_data_dir()
+        .map_err(|_| provider::vault_error())?
+        .join("ai-provider-keys"))
+}
+
 #[tauri::command]
-pub async fn ai_key(provider: Provider, key: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || provider.store(key))
+pub async fn ai_key(app: AppHandle, provider: Provider, key: String) -> Result<(), String> {
+    let dir = provider_key_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || provider.store(&dir, key))
         .await
         .map_err(|_| provider::vault_error())?
 }
 #[tauri::command]
-pub async fn ai_models(provider: Provider, key: Option<String>) -> Result<Vec<String>, String> {
-    provider.models(key).await
+pub async fn ai_models(
+    app: AppHandle,
+    provider: Provider,
+    key: Option<String>,
+) -> Result<Vec<String>, String> {
+    provider.models(&provider_key_dir(&app)?, key).await
 }
 #[tauri::command]
 pub async fn ai_chat(
+    app: AppHandle,
     id: Uuid,
     provider: Provider,
     prompt: String,
@@ -57,11 +71,12 @@ pub async fn ai_chat(
     channel: Channel<String>,
     jobs: State<'_, Jobs>,
 ) -> Result<provider::Usage, String> {
+    let dir = provider_key_dir(&app)?;
     let stop = jobs.start(id).await?;
     let res = tokio::select! {
     biased;
     _=stop=>Err(cancelled()),
-    result=provider.chat(prompt,local_only,channel)=>result,
+    result=provider.chat(&dir,prompt,local_only,channel)=>result,
     };
     jobs.0.lock().await.remove(&id);
     res

@@ -186,9 +186,10 @@ svg { flex: none; }
 .connection-manager-profiles .connection-manager-add { width: 100%; justify-content: flex-start; }
 .connection-manager-profiles h3 { margin: 19px 3px 7px; font-size: 12px; color: var(--muted); }
 .connection-manager-profiles p { margin: 0 3px; color: var(--muted); font-size: 12px; }
-.connection-manager-profiles ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.connection-manager-profiles ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .connection-profile { display: flex; align-items: flex-start; gap: 8px; padding: 8px; width: 100%; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--accent); text-align: left; }
 .connection-profile:is(:hover:not(:disabled), [aria-pressed="true"]) { background: var(--selected); border-color: var(--selected-line); }
+.connection-profile > svg { flex: none; }
 .connection-profile-text { min-width: 0; }
 .connection-profile :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .connection-profile strong { font-size: 13px; }

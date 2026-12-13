@@ -59,7 +59,7 @@ Click the gear in the top bar or press **Ctrl+,** (**⌘+,** on macOS). Search b
 
 ## Saci AI
 
-In the desktop app, open **Settings → Saci AI**. Choose Ollama, LM Studio, OpenAI, Gemini, Claude, Amazon Bedrock, Grok, OpenRouter or an OpenAI-compatible API. Enter the API base URL and key if needed, **Test & list models**, choose a chat model and **Save provider**. Saving the first provider enables AI. Keys stay in the system keychain. Remote providers require HTTPS and may charge for use.
+In the desktop app, open **Settings → Saci AI**. Choose Ollama, LM Studio, OpenAI, Gemini, Claude, Amazon Bedrock, Grok, OpenRouter or an OpenAI-compatible API. Enter the API base URL and key if needed, **Test & list models**, choose a chat model and **Save provider**. Saving the first provider enables AI. Saci stores API keys in the system keychain. If a key exceeds the keychain's entry size limit, Saci encrypts it locally with a key held in the system keychain. Remote providers require HTTPS and may charge for use.
 
 **Amazon Bedrock (API key)** uses the regional [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html). Enter the AWS region and a Bedrock API key. Listing uses `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles`. You can also enter a compatible model or inference profile ID manually. The chat needs `bedrock:InvokeModel` and returns complete answers. Listing a model does not guarantee access.
 

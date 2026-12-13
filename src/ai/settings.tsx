@@ -170,6 +170,12 @@ export function AiSettings() {
         select(remaining[0] ?? create());
       } else {
         if (!provider.model || !provider.name) throw Error(l("Enter a name and model.", "Informe nome e modelo."));
+        if (bedrock && /(?:^|[/.])amazon\.nova(?:-\d+)*-sonic(?:$|[-:])/.test(provider.model)) {
+          throw Error(l(
+            "Nova Sonic uses bidirectional audio. Choose a text model compatible with Converse.",
+            "O Nova Sonic usa áudio bidirecional. Escolha um modelo de texto compatível com a API Converse.",
+          ));
+        }
         if (key.trim()) await invoke("ai_key", { provider, key: key.trim() });
         change({
           providers: [...remaining, provider],

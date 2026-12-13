@@ -242,6 +242,11 @@ it("configures Bedrock by region and keeps the API key out of local settings", a
   await view.findByText("Connected · Models 1");
   const config = { kind: "Amazon Bedrock", url: "https://bedrock-runtime.sa-east-1.amazonaws.com" };
   expect(calls("ai_models")[0][1]).toMatchObject({ provider: config, key: "dummy-only-for-qa" });
+  fill("Model", "amazon.nova-2-5-sonic");
+  fireEvent.click(view.getByText("Save provider"));
+  await view.findByText("Nova Sonic uses bidirectional audio. Choose a text model compatible with Converse.");
+  expect(calls("ai_key")).toHaveLength(0);
+  fill("Model", "demo.model:0");
   vi.mocked(invoke).mockResolvedValueOnce(null);
   fireEvent.click(view.getByText("Save provider"));
   await view.findByText("Provider saved");

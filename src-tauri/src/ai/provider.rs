@@ -1,11 +1,19 @@
 mod bedrock;
-use crate::i18n::tr;
+use crate::{i18n::tr, storage, workspace};
 use reqwest::{Client, Response, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::{fs, io::ErrorKind, path::Path, sync::Mutex, time::Duration};
 use tauri::ipc::Channel;
 use uuid::Uuid;
+
+const KEYCHAIN_SERVICE: &str = "dev.saci.postgresql.ai";
+#[cfg(not(test))]
+const ENCRYPTION_SERVICE: &str = "dev.saci.postgresql.ai.provider-keys";
+#[cfg(test)]
+static ENCRYPTION_SERVICE: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| format!("dev.saci.postgresql.ai.test.{}", Uuid::new_v4()));
+static KEY_STORAGE: Mutex<()> = Mutex::new(());
 
 #[derive(Deserialize)]
 pub struct Provider {
@@ -74,40 +82,77 @@ impl Provider {
         Ok((url.as_str().trim_end_matches('/').into(), local))
     }
     fn entry(&self) -> Result<keyring::Entry, String> {
-        keyring::Entry::new("dev.saci.postgresql.ai", &self.id.to_string())
-            .map_err(|_| vault_error())
+        keyring::Entry::new(KEYCHAIN_SERVICE, &self.id.to_string()).map_err(|_| vault_error())
     }
-    pub fn store(&self, key: String) -> Result<(), String> {
+    pub fn store(&self, dir: &Path, key: String) -> Result<(), String> {
+        let _lock = KEY_STORAGE.lock().map_err(|_| vault_error())?;
         let entry = self.entry()?;
+        let file = format!("{}.json", self.id);
+        let path = dir.join(&file);
         if key.is_empty() {
-            return match entry.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-                _ => Err(vault_error()),
+            if !matches!(
+                entry.delete_credential(),
+                Ok(()) | Err(keyring::Error::NoEntry)
+            ) {
+                return Err(vault_error());
+            }
+            return match fs::remove_file(path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+                Err(_) => Err(vault_error()),
             };
         }
-        let data = json!([self.endpoint(false)?.0, key]).to_string();
-        entry.set_password(&data).map_err(|_| vault_error())
-    }
-    fn secret(&self, url: &str) -> Result<String, String> {
-        match self.entry()?.get_password() {
-            Err(keyring::Error::NoEntry) => Ok(String::new()),
-            Err(_) => Err(vault_error()),
-            Ok(data) => {
-                let (base, key): (String, String) =
-                    serde_json::from_str(&data).map_err(|_| vault_error())?;
-                if base != url {
-                    return Err(tr(
-                        "Re-enter the key for this address.",
-                        "Informe a chave para este endereço.",
-                    )
-                    .into());
-                }
-                Ok(key)
+        let (base, _) = self.endpoint(false)?;
+        if !path.try_exists().map_err(|_| vault_error())? {
+            let data = serde_json::to_string(&(&base, &key)).map_err(|_| vault_error())?;
+            match entry.set_password(&data) {
+                Ok(()) => return Ok(()),
+                Err(keyring::Error::TooLong(_, _)) => {}
+                Err(_) => return Err(vault_error()),
             }
         }
+        // A keychain credential can have a fixed size limit. Keep its encryption key
+        // in the keychain and atomically replace the encrypted provider record.
+        let cipher =
+            workspace::workspace_key(&ENCRYPTION_SERVICE, true).map_err(|_| vault_error())?;
+        let sealed = workspace::seal(&(self.id, base, key), &cipher).map_err(|_| vault_error())?;
+        storage::write_json(dir, &file, &sealed).map_err(|_| vault_error())?;
+        // The encrypted record is now authoritative even if an old entry cannot be removed.
+        let _ = entry.delete_credential();
+        Ok(())
+    }
+    fn secret(&self, dir: &Path, url: &str) -> Result<String, String> {
+        let _lock = KEY_STORAGE.lock().map_err(|_| vault_error())?;
+        let path = dir.join(format!("{}.json", self.id));
+        let (base, key): (String, String) =
+            if let Some(sealed) = storage::read_json(&path).map_err(|_| vault_error())? {
+                let cipher = workspace::workspace_key(&ENCRYPTION_SERVICE, false)
+                    .map_err(|_| vault_error())?;
+                let (id, base, key): (Uuid, String, String) =
+                    workspace::unseal(sealed, &cipher).map_err(|_| vault_error())?;
+                if id != self.id {
+                    return Err(vault_error());
+                }
+                (base, key)
+            } else {
+                match self.entry()?.get_password() {
+                    Err(keyring::Error::NoEntry) => return Ok(String::new()),
+                    Err(_) => return Err(vault_error()),
+                    Ok(data) => serde_json::from_str(&data).map_err(|_| vault_error())?,
+                }
+            };
+        if base != url {
+            return Err(tr(
+                "Re-enter the key for this address.",
+                "Informe a chave para este endereço.",
+            )
+            .into());
+        }
+        Ok(key)
     }
     fn connection(
         &self,
+        dir: &Path,
         local_only: bool,
         key: Option<String>,
         chat: bool,
@@ -115,7 +160,7 @@ impl Provider {
         let (base, local) = self.endpoint(local_only)?;
         let key = match key {
             Some(key) => key,
-            None => self.secret(&base)?,
+            None => self.secret(dir, &base)?,
         };
         let mut builder = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -136,11 +181,12 @@ impl Provider {
     }
     async fn request(
         &self,
+        dir: &Path,
         local_only: bool,
         key: Option<String>,
         prompt: Option<String>,
     ) -> Result<Response, String> {
-        let (client, base, key) = self.connection(local_only, key, prompt.is_some())?;
+        let (client, base, key) = self.connection(dir, local_only, key, prompt.is_some())?;
         let claude = self.kind == "Claude";
         let mut req = if let Some(prompt) = prompt {
             let messages = json!([{"role":"user","content":prompt}]);
@@ -173,13 +219,13 @@ impl Provider {
         }
         Ok(res)
     }
-    pub async fn models(&self, key: Option<String>) -> Result<Vec<String>, String> {
+    pub async fn models(&self, dir: &Path, key: Option<String>) -> Result<Vec<String>, String> {
         if self.kind == "Amazon Bedrock" {
-            let (client, base, key) = self.connection(false, key, false)?;
+            let (client, base, key) = self.connection(dir, false, key, false)?;
             return bedrock::models(&client, &base, &key).await;
         }
         let value = self
-            .request(false, key, None)
+            .request(dir, false, key, None)
             .await?
             .json::<Value>()
             .await
@@ -195,15 +241,16 @@ impl Provider {
     }
     pub async fn chat(
         &self,
+        dir: &Path,
         prompt: String,
         local_only: bool,
         channel: Channel<String>,
     ) -> Result<Usage, String> {
         if self.kind == "Amazon Bedrock" {
-            let (client, base, key) = self.connection(local_only, None, true)?;
+            let (client, base, key) = self.connection(dir, local_only, None, true)?;
             return bedrock::chat(&client, &base, &key, &self.model, &prompt).await;
         }
-        let mut res = self.request(local_only, None, Some(prompt)).await?;
+        let mut res = self.request(dir, local_only, None, Some(prompt)).await?;
         let mut pending = Vec::new();
         let mut size = 0;
         let mut usage = Usage::default();
@@ -270,6 +317,45 @@ impl Usage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires access to Windows Credential Manager"]
+    fn rotates_and_removes_an_oversized_provider_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = Provider {
+            id: Uuid::new_v4(),
+            kind: "Amazon Bedrock".into(),
+            url: "https://bedrock-runtime.us-east-1.amazonaws.com".into(),
+            model: "amazon.nova-lite-v1:0".into(),
+        };
+        let exercise = || -> Result<bool, String> {
+            let short = "synthetic-short-key";
+            provider.store(dir.path(), short.into())?;
+            let original = provider.secret(dir.path(), &provider.url)?;
+            let long = "synthetic-long-key".repeat(256);
+            provider.store(dir.path(), long.clone())?;
+            let rotated = provider.secret(dir.path(), &provider.url)?;
+            let wrong_endpoint = provider.secret(dir.path(), "https://example.com");
+            let file = dir.path().join(format!("{}.json", provider.id));
+            let sealed = fs::read_to_string(&file).map_err(|error| error.to_string())?;
+            provider.store(dir.path(), String::new())?;
+            let deleted = provider.secret(dir.path(), &provider.url)?;
+            Ok(original == short
+                && rotated == long
+                && wrong_endpoint.is_err()
+                && !sealed.contains("synthetic-long-key")
+                && !file.exists()
+                && deleted.is_empty())
+        };
+        let result = exercise();
+        let _ = provider.store(dir.path(), String::new());
+        keyring::Entry::new(&ENCRYPTION_SERVICE, "workspace-aes256-v1")
+            .unwrap()
+            .delete_credential()
+            .ok();
+        assert!(result.unwrap());
+    }
+
     #[test]
     fn endpoints() {
         for url in [
