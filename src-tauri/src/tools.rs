@@ -5,7 +5,7 @@ use tauri::WebviewWindow;
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 
-async fn choose(
+pub(crate) async fn choose(
     window: WebviewWindow,
     ext: &'static str,
     save: bool,
@@ -17,9 +17,11 @@ async fn choose(
         .set_parent(&window)
         .add_filter(ext, &[ext]);
     if save {
-        dialog.set_file_name("query.sql").save_file(move |choice| {
-            let _ = send.send(choice);
-        });
+        dialog
+            .set_file_name(format!("query.{ext}"))
+            .save_file(move |choice| {
+                let _ = send.send(choice);
+            });
     } else {
         dialog.pick_file(move |choice| {
             let _ = send.send(choice);

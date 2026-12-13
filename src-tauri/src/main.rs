@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod admin;
+mod ai;
 mod catalog;
 mod csv_export;
 mod database;
@@ -48,6 +49,7 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(database::Session::default())
+        .manage(ai::Jobs::default())
         .manage(updater::PendingUpdate::default())
         .setup(|app| {
             #[cfg(windows)]
@@ -61,6 +63,13 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_project_link,
+            ai::ai_key,
+            ai::ai_models,
+            ai::ai_chat,
+            ai::ai_cancel,
+            ai::ai_query,
+            ai::ai_history,
+            ai::ai_export,
             updater::check_for_updates,
             updater::install_update,
             i18n::set_language,
@@ -86,6 +95,7 @@ fn main() {
             query_history::set_query_history_retention,
             query_history::clear_query_history,
             csv_export::export_csv,
+            csv_export::export_preview,
             csv_export::export_table,
             csv_export::import_rows,
             profiles::list_profiles,

@@ -9,10 +9,12 @@ import { bounds, defaults, fonts, nullLabels, PreferencesContext, scales, type P
 import { language, t } from "./i18n";
 import type { ThemeMode } from "./theme";
 import type { Versions } from "./Startup";
+import { AiSettings } from "./ai/settings";
+import { Sparkles } from "lucide-react";
 import "./settings.css";
 
 type Props = {
-  initial: "general" | "format";
+  initial: "general" | "format" | "ai";
   commands: Command[];
   close: () => void;
   change: (value: Preferences) => void;
@@ -177,6 +179,7 @@ export function SettingsDialog(props: Props) {
       {row(t("Require TLS"), toggle("tls"))}
       <button className="button button-secondary" onClick={props.profiles}>{t("Manage connections")}<ArrowUpRight size={15}/></button>
     </> },
+    { id: "ai", title:"Saci AI",icon:Sparkles,terms:["OpenAI","Claude","Gemini","Grok","Ollama","IA"],body:<AiSettings/> },
     { id: "privacy", title: t("Privacy"), icon: Shield, terms: [t("Encrypt workspace"), t("Manage history and retention"), t("Query history")], body: desktop ? <>
       {row(t("Encrypt workspace"), <input type="checkbox" checked={props.encrypted} disabled={!props.changeEncrypted}
         onChange={e => props.changeEncrypted?.(e.target.checked)} />)}
@@ -229,7 +232,7 @@ export function SettingsDialog(props: Props) {
           </div> : active?.id === "about" ?
             <button className="button button-secondary" onClick={props.about}>{t("About Saci")}<ArrowUpRight size={16}/></button> : active?.body}
         </div>
-        <footer>{props.storageError || formatError ? <span role="alert">{t("Could not save preferences.")}</span>
+        <footer>{active?.id==="ai"?null:props.storageError || formatError ? <span role="alert">{t("Could not save preferences.")}</span>
           : <><Check size={15} />{t("Changes are saved automatically.")}</>}</footer>
       </section>
     </dialog>, document.body);

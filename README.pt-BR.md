@@ -8,7 +8,7 @@
 
 Protótipo de um cliente PostgreSQL desktop com Tauri 2, React, CodeMirror e `tokio-postgres`.
 
-O Saci abre em inglês por padrão. Na barra superior, ao lado do botão de tema, selecione **Português** ou **English**. A mudança é imediata e o Saci salva a preferência localmente. O SQL já aberto, os dados e as mensagens enviadas pelo PostgreSQL permanecem como vieram da origem.
+O Saci abre em inglês por padrão. Em **Settings → General → Language** (Configurações → Geral → Idioma), selecione **Português** ou **English**. A mudança é imediata e o Saci salva a preferência localmente. O SQL já aberto, os dados e as mensagens enviadas pelo PostgreSQL permanecem como vieram da origem.
 
 ## Windows x64
 
@@ -44,7 +44,7 @@ npm run tauri dev
 2. Edite o SQL de exemplo e clique em **Executar** ou pressione **Ctrl+Enter** (**⌘+Enter** no macOS). O Saci executa a seleção ou, com o cursor sem seleção, a instrução atual. Para executar todo o editor, abra a seta ao lado de **Executar** e escolha **Executar script**, ou pressione **Ctrl+Shift+Enter** (**⌘+Shift+Enter** no macOS).
 3. Leia o resultado na grade. Quando a execução retorna várias saídas, use as abas **Resultado 1**, **Resultado 2** e seguintes no painel **Resultados**. As abas que não couberem ficam em **Mais**. Use as setas esquerda e direita com uma aba de resultado em foco para alternar entre as saídas.
 
-Use o botão de lua ou sol na barra superior para alternar entre os temas claro e escuro. O Saci restaura o último tema escolhido ao reabrir.
+Escolha o tema em **Configurações → Aparência**. O Saci restaura o último tema escolhido ao reabrir.
 
 ## Configurações
 
@@ -56,6 +56,22 @@ Clique na engrenagem da barra superior ou pressione **Ctrl+,** (**⌘+,** no mac
 - Em **Privacidade**, gerencie a criptografia das abas e a retenção do histórico. Em **Atualizações**, no Windows, escolha se o Saci deve verificar ao iniciar ou consulte a versão disponível com **Verificar agora**. A instalação ocorre antes da restauração das abas.
 
 **Restaurar padrões** pede confirmação e preserva os perfis, a criptografia, o histórico e as abas abertas.
+
+## Saci AI
+
+No aplicativo desktop, abra **Configurações → Saci AI**. Selecione Ollama, LM Studio, OpenAI, Gemini, Claude, Amazon Bedrock, Grok, OpenRouter ou uma API compatível com OpenAI. Use a URL base da API, informe a chave quando necessário, clique em **Testar e listar modelos**, escolha um modelo de conversa e clique em **Salvar provedor**. O primeiro cadastro ativa o painel. Chaves ficam no cofre do sistema. Provedores remotos exigem HTTPS e podem cobrar pelo uso.
+
+**Amazon Bedrock (chave de API)** usa a [API Converse regional](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html). Informe a região AWS e uma chave de API do Bedrock. A listagem usa `bedrock:ListFoundationModels` e `bedrock:ListInferenceProfiles`. Também é possível digitar o ID de um modelo compatível ou perfil de inferência. O chat exige `bedrock:InvokeModel` e recebe a resposta completa. A listagem de um modelo não garante acesso.
+
+1. Conecte um banco e abra **Saci AI** pelo botão de estrelas. Cada conexão começa em **Somente local**, que aceita apenas endereços de loopback. Verifique se o servidor local também faz a inferência localmente. Ao escolher um provedor externo, confirme em **Permitir nesta conexão**. A autorização vale para todos os provedores externos dessa conexão. Altere ou revogue a permissão em **Contexto e privacidade → Acesso**.
+2. Clique no escudo ao lado do banco para abrir **Contexto e privacidade**. Ali, selecione os metadados que podem ser enviados e registre regras de negócio, como a definição de cliente ativo. Sem seleção manual, o painel prioriza nomes relevantes e relações por chaves estrangeiras. Use `@public.clientes` para destacar uma tabela. A seleção controla o contexto do modelo. As permissões de leitura dependem do usuário PostgreSQL.
+3. Escolha o provedor e o modelo abaixo da mensagem. A estrela indica o provedor padrão. Atualize a lista após instalar um modelo. O Saci lembra a escolha por provedor e conexão. Pergunte “Quantos clientes temos?”. Revise o SQL e clique em **Executar**. Ative **Execução automática** ao lado de **Ferramentas** (o **+** dentro da caixa de mensagem) para consultar dados diretamente nessa conexão. Pedidos de código, explicações e correções ficam para revisão. Use o menu do editor ou **Ferramentas** para explicar, corrigir ou otimizar SQL e revisar sugestões de índices. Para analisar o plano, rode **EXPLAIN** na mesma aba antes de preparar a pergunta.
+4. **Executar** abre o SQL em uma aba do editor e mostra o resultado na grade principal. A IA usa uma sessão separada, somente para leitura. Continue com “E por estado?” para reutilizar a aba. Se você mudar de assunto, editar o SQL ou fixar a aba, o Saci abre outra aba. O chat mostra um resumo. **Ver consulta** recupera a prévia disponível sem consultar o banco. **Executar novamente** busca dados atualizados.
+5. Alterne entre a grade e o gráfico em resultados compatíveis da IA ou de consultas manuais. O gráfico mostra até 30 linhas. Exporte a prévia da IA em CSV, XLSX ou JSON sem executar o SQL de novo. Você também pode comparar duas linhas. Arraste a divisória para ajustar a largura do painel. Um clique duplo restaura a largura padrão. Use **+** no cabeçalho para iniciar uma conversa ou **Conversas recentes** para retomar uma anterior. O limite de 50 interações é compartilhado entre as conversas da sessão. Em **Mais opções**, exporte a conversa atual em Markdown ou exclua-a. As métricas usam a prévia carregada e a ordem das linhas.
+
+**Privacidade.** O modelo recebe a pergunta, as regras locais, o contexto autorizado e até seis interações recentes do mesmo modelo e contexto. Revise SQL, erros e planos antes de enviar, pois podem conter dados sensíveis. Anexar uma grade envia até 50 linhas na próxima mensagem. O histórico criptografado opcional de um perfil guarda até 50 perguntas e respostas, sem grades nem interações com anexos. O registro de SQL no histórico comum em texto simples é opcional e independente. Abas privadas não gravam esses históricos. Regras e preferências são locais e não criptografadas. Evite incluir segredos.
+
+**Execução.** A IA usa uma sessão isolada em transação de leitura, sem tabelas temporárias ou alterações pendentes do editor. Aceita um SELECT com funções permitidas e tabelas qualificadas por schema. O limite inicial é de 500 linhas, 4 MiB de prévia e 30 segundos. O menor tempo configurado entre a IA e o perfil prevalece. Use uma conta de leitura com privilégios mínimos e objetos confiáveis. Views, tipos e extensões do banco podem executar código. Confira a interpretação do modelo e o SQL antes de tomar decisões. Abrir no editor aplica as regras normais do editor.
 
 ## Conexões e perfis
 

@@ -1,0 +1,232 @@
+import { test, expect } from "@playwright/test";
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const target = { host: "localhost", port: 5432, database: "qa", user: "qa", tls: true };
+    localStorage.setItem(
+      "saci.ai.v1",
+      JSON.stringify({
+        enabled: true,
+        preferred: "qa",
+        providers: [
+          { id: "qa", kind: "Ollama", name: "QA", model: "test", url: "http://localhost:11434/v1" },
+          { id: "cloud", kind: "OpenAI", name: "Cloud", model: "test", url: "https://api.openai.com/v1" },
+        ],
+      }),
+    );
+    Object.assign(window, {
+      isTauri: true,
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback: () => 1,
+        invoke: async (command: string, args: any) => {
+          switch (command) {
+            case "plugin:window|is_decorated":
+              return true;
+            case "list_profiles":
+              return [{ id: "demo", name: "Demo", target }];
+            case "connect_profile":
+            case "connect_query_tab":
+              return { id: "session", target };
+            case "completion_catalog":
+              return { schemas: [], relations: [] };
+            case "list_schemas":
+            case "inspect_sql":
+              return [];
+            case "session_status":
+              return "idle";
+            case "ai_models":
+              if (args.provider.id === "cloud") sessionStorage.setItem("cloud", "requested");
+              return ["test", "test-2"];
+            case "ai_chat": {
+              const q = JSON.parse(args.prompt).question;
+              const title = q === "Total" ? "Clientes" : q;
+              const tag = q.startsWith("Por") ? "saci-followup" : "saci-query";
+              return {
+                answer:
+                  "\x60\x60\x60" +
+                  tag +
+                  "\n-- " +
+                  title +
+                  "\nSELECT " +
+                  (q === "Total" ? "count(*)" : "estado, count(*)") +
+                  " FROM public.clientes\n\x60\x60\x60",
+              };
+            }
+            case "ai_query": {
+              sessionStorage.setItem("calls", String(Number(sessionStorage.getItem("calls")) + 1));
+              return args.request.sql.includes("estado")
+                ? {
+                    columns: ["estado", "total"],
+                    rows: [
+                      ["SP", "2"],
+                      ["RJ", "1"],
+                    ],
+                    truncated: false,
+                  }
+                : { columns: ["total"], rows: [["3"]], truncated: false };
+            }
+            case "execute_sql":
+              sessionStorage.setItem("manual", "true");
+              return {
+                transaction: "idle",
+                elapsedMs: 4,
+                statements: [
+                  {
+                    columns: ["region", "n"],
+                    rows: [
+                      ["A", "42"],
+                      ["B", "17"],
+                    ],
+                    rowCount: 2,
+                    truncated: false,
+                  },
+                ],
+              };
+          }
+          return null;
+        },
+      },
+    });
+  });
+  await page.goto("/");
+  await page.locator("#active-connection").selectOption("profile:demo");
+});
+
+test("AI opens a protected result in the editor, reuses only untouched follow-ups and restores snapshots", async ({
+  page,
+}) => {
+  await page.getByRole("button", { name: "Saci AI", exact: true }).click();
+  const panel = page.locator(".ai-panel");
+  const send = async (q: string) => {
+    await panel.locator(".ai-compose textarea").fill(q);
+    await panel.getByRole("button", { name: "Send" }).click();
+  };
+  const tabs = page.getByRole("tab");
+  const editor = page.locator(".query-panel:visible .cm-content");
+  const original = await editor.innerText();
+  await send("Total");
+  await expect(tabs).toHaveCount(1);
+  await panel.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(tabs).toHaveCount(2);
+  await expect(editor).toContainText("count(*)");
+  await expect(page.locator(".result-cell")).toHaveText("3");
+  await expect(panel.locator(".ai-summary")).toContainText("3");
+  await expect(panel.locator("table")).toHaveCount(0);
+  await panel.getByRole("switch", { name: "Auto-run" }).check();
+  await send("Por estado");
+  await expect(page.locator(".result-cell")).toHaveText(["SP", "2", "RJ", "1"]);
+  await expect(tabs).toHaveCount(2);
+  await page.getByRole("button", { name: "Chart", exact: true }).click();
+  await expect(page.locator(".result-content .ai-bars")).toContainText("SP");
+  await page.getByRole("button", { name: "Results", exact: true }).click();
+  await editor.press("Control+End");
+  await page.keyboard.insertText(" -- manual");
+  await send("Por cidade");
+  await expect(tabs).toHaveCount(3);
+  await send("Receita");
+  await expect(tabs).toHaveCount(4);
+  await tabs.nth(1).click();
+  await expect(editor).toContainText("-- manual");
+  await tabs.first().click();
+  await expect(editor).toHaveText(original, { useInnerText: true });
+  await panel.getByRole("button", { name: "View query" }).first().click();
+  await expect(page.locator(".result-cell")).toHaveText("3");
+  expect(await page.evaluate(() => [sessionStorage.getItem("calls"), sessionStorage.getItem("manual")])).toEqual([
+    "4",
+    null,
+  ]);
+  await page.getByRole("button", { name: /Close Clientes/ }).click();
+  await panel.getByRole("button", { name: "Run again" }).first().click();
+  await expect(page.locator(".result-cell")).toHaveText("3");
+});
+
+test("manual SQL shares the chart switch", async ({ page }) => {
+  await page.locator(".cm-content").press("Control+Enter");
+  await page.getByRole("button", { name: "Chart", exact: true }).click();
+  await expect(page.locator(".ai-bars")).toContainText("42");
+  await page.getByRole("button", { name: "Results", exact: true }).click();
+  await expect(page.locator(".result-cell")).toHaveText(["A", "42", "B", "17"]);
+});
+
+test("cloud access requires consent and can be revoked in privacy settings", async ({ page }) => {
+  await page.getByRole("button", { name: "Saci AI", exact: true }).click();
+  const panel = page.locator(".ai-panel");
+  const provider = panel.getByLabel("Provider", { exact: true });
+  const privacy = panel.getByRole("button", { name: "Context & privacy" });
+  const access = panel.getByRole("combobox", { name: "Access", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Allow cloud AI?" });
+  await expect(access).toBeHidden();
+  await provider.selectOption("cloud");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(provider).toHaveValue("");
+  expect(await page.evaluate(() => sessionStorage.getItem("cloud"))).toBeNull();
+  await provider.selectOption("cloud");
+  await dialog.getByRole("button", { name: "Allow for this connection" }).click();
+  await expect(provider).toHaveValue("cloud");
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("cloud"))).toBe("requested");
+  await provider.selectOption("");
+  await provider.selectOption("cloud");
+  await expect(dialog).toBeHidden();
+  await privacy.click();
+  await expect(access).toHaveValue("any");
+  await access.selectOption("local");
+  await expect(panel.getByLabel("Model", { exact: true })).toBeDisabled();
+  await privacy.click();
+  await panel.getByRole("button", { name: "Allow cloud", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(panel.getByLabel("Model", { exact: true })).toBeDisabled();
+});
+
+test("the chat header switches conversations and keeps the editor available", async ({ page }) => {
+  await page.getByRole("button", { name: "Saci AI", exact: true }).click();
+  const panel = page.locator(".ai-panel");
+  const click = (name: string | RegExp) => panel.getByRole("button", { name }).click();
+  const input = panel.locator(".ai-compose textarea");
+  await expect(panel.getByText("Dashboard")).toHaveCount(0);
+  await input.fill("Total");
+  await click("Send");
+  await click("New conversation");
+  await expect(input).toBeFocused();
+  await expect(panel.locator("article")).toHaveCount(0);
+  await input.fill("Receita");
+  await click("Send");
+  await click("Recent conversations");
+  await click(/Total/);
+  await expect(panel.locator(".ai-question")).toHaveText("Total");
+  await click("More options");
+  await expect(panel.getByText("Export report")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.getByText("Export report")).toHaveCount(0);
+  await click(/^Run$/);
+  await expect(page.locator(".result-cell")).toHaveText("3");
+});
+
+test("AI composer grows, opens tools and supports keyboard resizing", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.getByRole("button", { name: "Saci AI", exact: true }).click();
+  const panel = page.locator(".ai-panel");
+  const handle = page.getByRole("separator", { name: "AI panel width" });
+  const width = await panel.evaluate((el) => el.clientWidth);
+  await handle.press("ArrowLeft");
+  await expect.poll(() => panel.evaluate((el) => el.clientWidth)).toBe(width + 16);
+  await handle.press("Enter");
+  await expect.poll(() => panel.evaluate((el) => el.clientWidth)).toBe(width);
+  const input = panel.getByRole("textbox", { name: "Message Saci AI" });
+  const height = await input.evaluate((el) => el.clientHeight);
+  await input.fill("one\ntwo\nthree\nfour\nfive");
+  await expect.poll(() => input.evaluate((el) => el.clientHeight)).toBeGreaterThan(height);
+  await panel.getByRole("button", { name: "Tools" }).click();
+  await panel.getByRole("button", { name: "Explain SQL", exact: true }).click();
+  await expect(input).toHaveValue(/^Explain SQL/);
+  await input.fill("Total");
+  await input.press("Enter");
+  await expect(panel.locator(".ai-snippet .tok-keyword").first()).toHaveText("SELECT");
+  await expect(panel.getByRole("button", { name: "Copy SQL" })).toBeVisible();
+  await page.setViewportSize({ width: 760, height: 620 });
+  await expect(handle).toBeHidden();
+  await expect(panel.getByRole("button", { name: "Send" })).toBeInViewport();
+});

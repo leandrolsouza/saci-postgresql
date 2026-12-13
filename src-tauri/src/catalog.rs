@@ -175,8 +175,8 @@ pub struct CompletionCatalog {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogScope {
-    tab_id: u32,
-    connection_id: Uuid,
+    pub(crate) tab_id: u32,
+    pub(crate) connection_id: Uuid,
 }
 
 impl CatalogScope {

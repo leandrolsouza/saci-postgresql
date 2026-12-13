@@ -1,5 +1,9 @@
 import { defaults, environmentColor, environmentLabel, GridContext, useProtectionDialog, type GridWork } from "./protection";
-import { BookOpen, Command as CommandIcon, Info, Settings, ListFilter, Pin, Star } from "lucide-react";
+import { BookOpen, Command as CommandIcon, Settings, ListFilter, Pin, Star } from "lucide-react";
+import { l } from "./ai/settings";
+import { Panel as AiPanel, suggestions, type AiExecution, type AiOutcome, type Conversations } from "./ai/Panel";
+import type { Turn } from "./ai/Report";
+import { Sparkles } from "lucide-react";
 import { About } from "./About";
 import { AlignLeft, Copy, PenLine, PinOff, Search, SquareCheck, XCircle } from "lucide-react";
 import { ContextMenu, menuPoint, type MenuAction, type MenuPoint } from "./ContextMenu";
@@ -12,7 +16,7 @@ import { t, language, changeLanguage } from "./i18n";
 import type { EditorView } from "@codemirror/view";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import type { Window as DesktopWindow } from "@tauri-apps/api/window";
-import { AlertCircle, ChevronDown, Database, ExternalLink, FileCode2, History, ListTree, LoaderCircle, Maximize2, Minimize2, Moon, PanelLeft, Play, Plus, Settings2, Square, Sun, Table2, X } from "lucide-react";
+import { AlertCircle, ChevronDown, Database, ExternalLink, FileCode2, History, ListTree, LoaderCircle, Maximize2, Minimize2, PanelLeft, Play, Plus, Settings2, Square, Table2, X } from "lucide-react";
 import { useMemo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { CatalogRelation, CatalogScope, RelationTarget } from "./catalog";
 import { ExplorerDatabase } from "./ExplorerDatabase";
@@ -32,7 +36,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { applyTheme, readMode, readTheme, saveTheme, type ThemeMode, type Theme } from "./theme";
 import { useWorkspaceStorage, type ExpandedPane, type SavedWorkspace } from "./workspaceStorage";
 
-type Output = { result?: QueryResult; error: string; database?: string; sessionId?: number; scope?: CatalogScope };
+type Output = { aiSource?:string; result?: QueryResult; error: string; database?: string; sessionId?: number; scope?: CatalogScope };
 type RunMode = "query" | ExplainMode;
 type ConnectionInfo = { version: string; schema?: string; encoding:string; id: string; target: ConnectionTarget; profileName: string | null };
 type DatabaseConnection = {
@@ -53,6 +57,8 @@ type TabConnection = { profileId: string } | { target: ConnectionTarget };
 
 type PlanSample={sql:string;connection:string;at:number;plan:NonNullable<QueryResult["plan"]>};
 type QueryTab = {
+  aiTurn?: { id:string; session:string };
+  aiPrivateThread?: number;
   samples?:PlanSample[];
   limits?: {rows:number;mib:number;quick:boolean};
   progress?:QueryResult["progress"];
@@ -69,7 +75,7 @@ type QueryTab = {
   transactionError?: { key: string; message: string };
   query: Output;
   plan?: Output & { mode: ExplainMode };
-  view: "grid" | "plan";
+  view: "grid" | "chart" | "plan";
   resultIndex: number;
   editorPercent?: number;
   expandedPane?: ExpandedPane;
@@ -122,6 +128,14 @@ type QueryWorkspace = {
   tabs: QueryTab[];
 };
 
+function aiResult(grid: NonNullable<Turn["grid"]>, elapsedMs: number, executionId:string): QueryResult {
+  return {
+    aiPreview:true, elapsedMs, executionId,
+    statements:[{ ...grid, rowCount:grid.rows.length, csvError:null }],
+    transaction:"idle", error:null, cancelled:false, historyError:null, plan:null, editTarget:null, csvId:null,
+  };
+}
+
 function newTab(id: number, connection?: TabConnection, dataView?: RelationTarget, initialSql = id === 1 ? exampleSql : ""): QueryTab {
   return { id, initialSql, connection, dataView, query: { error: "" }, view: "grid", resultIndex: 0, activity: null };
 }
@@ -133,7 +147,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   initialTheme: Theme;
 }) {
   const profiles = useConnectionProfiles();
-  const [locale, setLocale] = useState(language);
+  const [, setLocale] = useState(language);
   const [theme, setTheme] = useState(initialTheme);
   const [mode, setMode] = useState(readMode);
   const [prefs, setPrefs] = useState(readPreferences);
@@ -206,7 +220,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   const selectedDatabase = selectedKey ? databasesByKey.get(selectedKey) : undefined;
   const profilesById = new Map(profiles.profiles.map((profile) => [profile.id, profile]));
   const connected = selectedDatabase !== undefined;
-  const pendingTabs = useRef(new Map<number, RunningQuery | { databaseKey: string } | null>());
+  const pendingTabs = useRef(new Map<number, RunningQuery | { databaseKey: string; cancelAi?: () => void } | null>());
   const restoredConnections = useRef(false);
   const focusActiveTab = useRef(false);
   const focusConnectedEditor = useRef<number | null>(null);
@@ -216,7 +230,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   const analyzeDialog = useRef<HTMLDialogElement>(null);
   const analyzeRequest = useRef<{ id: number; sql: string; start:number; database: DatabaseConnection } | null>(null);
   const [analyzeDatabase, setAnalyzeDatabase] = useState("");
-  const [tool,setTool] = useState<"palette"|"library"|"compare"|"format"|"settings"|"tabs"|"rename"|"sessions"|"import"|"about">();
+  const [tool,setTool] = useState<"palette"|"library"|"compare"|"format"|"settings"|"ai"|"tabs"|"rename"|"sessions"|"import"|"about">();
   const [library,setLibrary] = useState(savedWorkspace?.library ?? []);
   const [editing,setEditing] = useState<LibraryEntry>();
   const [imports,setImports] = useState<{ name:string; target:ConnectionTarget }[]>([]);
@@ -400,7 +414,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     if (database?.key === selectedKey) return;
     const id = activeTab.id;
     selectionChecks.current.delete(id);
-    updateTab(id, { connection: database && tabConnection(database), transactionNotice: undefined,
+    updateTab(id, { connection: database && tabConnection(database), transactionNotice: undefined, aiTurn:undefined, aiPrivateThread:undefined,
       privateTab: privateTab(activeTab) || database?.info.target.policy?.private });
     const previous = selectedDatabase;
     const session = previous && querySessions.current.get(id)?.get(previous.key);
@@ -574,7 +588,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     if (!database || disconnectingKey.current === database.key || pendingTabs.current.has(id)) return;
     if (checking.current) return;
     const tab = workspace.tabs.find(item => item.id === id);
-    if (!tab) return;
+    if (!tab || tab.activity) return;
     if (mode === "query" && gridWork.current.has(id)) {
       setConnectionError(t("Review or discard grid changes before replacing this result."));
       return;
@@ -604,7 +618,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
       } finally { pendingTabs.current.delete(id); }
     }
     const view = mode === "query" ? "grid" : "plan";
-    const outputTarget = { database: database.info.target.database, sessionId: undefined, scope: undefined };
+    const outputTarget = { aiSource: undefined, database: database.info.target.database, sessionId: undefined, scope: undefined };
     if (!sql.trim()) {
       updateOutput(id, mode, {
         ...outputTarget,
@@ -617,7 +631,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     const running: RunningQuery = { databaseKey: database.key, cancelling: false, mode };
     pendingTabs.current.set(id, running);
     updateOutput(id, mode, { ...outputTarget, result: undefined, error: "" }, {
-      view, progress:undefined, runningMode: mode, activity: "running", cancellation: undefined, transactionError: undefined,
+      aiTurn: undefined, view, progress:undefined, runningMode: mode, activity: "running", cancellation: undefined, transactionError: undefined,
       ...(mode === "query" ? { resultIndex: 0 } : {}),
     });
     const started = new Channel<string>((executionId) => {
@@ -675,6 +689,11 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
 
   async function cancelQuery(id: number) {
     const running = pendingTabs.current.get(id);
+    if (running && "cancelAi" in running && running.cancelAi) {
+      updateTab(id, { cancellation:"requested" });
+      running.cancelAi();
+      return;
+    }
     if (!running || !("mode" in running) || !running.executionId || !running.session || running.cancelling) return;
     running.cancelling = true;
     updateOutput(id, running.mode, { error: "" }, { cancellation: "requested" });
@@ -854,10 +873,14 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   const showSplit = hasOutput && expandedPane === undefined;
   const percent = activeTab.editorPercent ?? defaultEditorPercent;
   const sidebarLabel = sidebarOpen ? t("Collapse Explorer") : t("Show Explorer");
-  const viewSwitch = activeTab.plan && (
+  const result = activeTab.query.result;
+  const statement = result?.statements[activeTab.resultIndex];
+  const canChart = !!statement?.columns?.length && !!statement.rows.length;
+  const viewSwitch = (activeTab.plan || canChart) && (
     <div className="output-switch" role="group" aria-label={t("Query output")}>
       <button type="button" aria-pressed={activeTab.view === "grid"} onClick={() => updateTab(activeTab.id, { view: "grid" })}>{t("Results")}</button>
-      <button type="button" aria-pressed={activeTab.view === "plan"} onClick={() => updateTab(activeTab.id, { view: "plan" })}>{t("Plan")}</button>
+      {canChart && <button type="button" aria-pressed={activeTab.view === "chart"} onClick={() => updateTab(activeTab.id, { view: "chart" })}>{l("Chart","Gráfico")}</button>}
+      {activeTab.plan && <button type="button" aria-pressed={activeTab.view === "plan"} onClick={() => updateTab(activeTab.id, { view: "plan" })}>{t("Plan")}</button>}
     </div>
   );
   const expandOutput = (
@@ -1157,8 +1180,79 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
       window.clearInterval(timer);
     };
   }, [scope]);
-  const result = activeTab.query.result;
-  const statement = result?.statements[activeTab.resultIndex];
+
+  const [aiOpen,showAi]=useState(false);
+  const [draftAi,setDraftAi]=useState<{text:string;session:string}>();
+  const chats=useRef(new Map<string,Conversations>());
+  const aiKey=selectedDatabase?selectedDatabase.key+"|"+directKey(selectedDatabase.info.target):"";
+  const privateThread=privateTab(activeTab) ? activeTab.aiPrivateThread ?? activeTab.id : undefined;
+  const aiSession=(selectedDatabase?.session.connectionId??"")+(privateThread ? "-"+privateThread : "");
+  useEffect(()=>{
+    const valid=new Set(databases.map(db=>db.session.connectionId));
+    for(const key of chats.current.keys()){
+      const id=key.slice(0,36);
+      if(!valid.has(id)||(key!==id&&!workspace.tabs.some(tab=>key===id+"-"+(tab.aiPrivateThread??tab.id)&&privateTab(tab))))chats.current.delete(key);
+    }
+  },[databases,workspace.tabs]);
+  const currentSession=querySessions.current.get(activeTab.id)?.get(selectedKey??"")?.connectionId;
+  const sameSource=activeTab.query.aiSource===aiSession || (!!currentSession&&currentSession===activeTab.query.scope?.connectionId);
+  function openAiQuery(turn:Turn, run?:AiExecution) {
+    const db=selectedDatabase;
+    if (!db || disconnectingKey.current || checking.current) return;
+    const findTurn=(turnId?:string)=>turnId ? workspace.tabs.find(tab=>
+      tab.aiTurn?.session===aiSession && tab.aiTurn.id===turnId &&
+      tabConnectionKey(tab.connection)===db.key && privateTab(tab)===privateTab(activeTab) &&
+      !tab.activity && !pendingTabs.current.has(tab.id) && !gridWork.current.has(tab.id) &&
+      transactionFor(tab)==="idle" && textOf(tab)===tab.initialSql
+    ) : undefined;
+    const exact=findTurn(turn.id);
+    if (!run && exact) {
+      selectTab(exact.id,true);
+      updateTab(exact.id,{expandedPane:undefined});
+      return;
+    }
+    // Only an execution can replace its direct parent. Opening a past result restores a snapshot.
+    const parent=run ? findTurn(turn.parentId) : undefined;
+    const reuse=exact ?? (parent?.pinned ? undefined : parent);
+    const id=reuse?.id ?? workspace.nextId;
+    const title=turn.title || turn.question.split("\n")[0].trim().slice(0,48) || "Saci AI";
+    const tab:QueryTab={
+      ...newTab(id,tabConnection(db),undefined,turn.sql),
+      title:exact?.title ?? title,
+      privateTab:privateTab(activeTab),aiPrivateThread:privateThread,
+      aiTurn:{session:aiSession,id:turn.id},
+      pinned:reuse?.pinned,editorPercent:reuse?.editorPercent,
+      query: {
+        database:db.info.target.database,aiSource:aiSession,error:run?"":turn.error??"",
+        result:!run && turn.grid ? aiResult(turn.grid,turn.elapsedMs??0,turn.id):undefined,
+      },
+      ...(run?{activity:"running",runningMode:"query",cancellation:"available"}:{}),
+    };
+    if (run) pendingTabs.current.set(id,{databaseKey:db.key,cancelAi:run.cancel});
+    setWorkspace(current=>({
+      activeId:id,nextId:reuse?current.nextId:id+1,
+      tabs:reuse?current.tabs.map(item=>item.id===id?tab:item):[...current.tabs,tab],
+    }));
+    storage.markDirty();
+    if (!run) return;
+    return ({grid,error,elapsedMs,cancelled}:AiOutcome)=>{
+      pendingTabs.current.delete(id);
+      const result=grid ? aiResult(grid,elapsedMs,run.token):undefined;
+      updateTab(id,current=>({
+        activity:null,runningMode:undefined,cancellation:undefined,
+        query:{...current.query,result,error:cancelled?t("Query canceled."):error??""},
+      }));
+    };
+  }
+
+  function prepareAi(index:number){
+    const plan=activeTab.plan;
+    const currentEditor=editors.current.get(activeTab.id);
+    const extra=index===1&&sameSource?activeTab.query.error:index===3&&currentSession&&plan?.scope?.connectionId===currentSession?JSON.stringify(plan.result?.plan):"";
+    const sql=currentEditor&&index<7?sqlRange(currentEditor,"statement").sql:"";
+    setDraftAi({session:aiSession,text:[suggestions()[index],sql,extra].filter(Boolean).join("\n")});
+    showAi(true);
+  }
   const tabActions: MenuAction[] = [
     { label: t("Rename tab"), icon: PenLine, run: () => setTool("rename") },
     { label: activeTab.pinned ? t("Unpin tab") : t("Pin tab"), icon: activeTab.pinned ? PinOff : Pin, run: pin },
@@ -1211,6 +1305,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     { label: t("Query sessions"), run: () => setTool("sessions") },
     { label: t("Search tabs"), hint: "Ctrl+Shift+A", run: () => setTool("tabs") },
     ...tabActions, ...closeActions,
+    { label: "Saci AI", run: () => showAi(true) },
     { label: t("Settings"), hint: "Ctrl+,", run: () => setTool("settings") },
     { label: t("About Saci"), run: () => setTool("about") },
   ];
@@ -1261,32 +1356,23 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
             <Settings2 size={16} aria-hidden="true" />
           </button>
         </div>
+        <span className="topbar-divider" aria-hidden="true" />
         <button className="icon-button" type="button" aria-label={t("Command palette")} title={t("Command palette")+" · Ctrl+Shift+P"} onClick={showCommand}><CommandIcon size={17}/></button>
         <button className="icon-button" type="button" aria-label={t("Query library")} title={t("Query library")+" · Ctrl+Shift+L"} onClick={()=>libraryDialog()}><BookOpen size={17}/></button>
         <button className="icon-button history-toggle" type="button" aria-label={t("Query history")} title={t("Query history")}
           aria-haspopup="dialog" disabled={!isTauri()} onClick={() => setHistoryOpen(true)}>
           <History size={16} aria-hidden="true" />
         </button>
-        <select className="language-picker" aria-label={t("Language")} title={t("Language")} value={locale}
-          onChange={(event) => setLocale(changeLanguage(event.target.value))}>
-          <option lang="en" value="en">English</option>
-          <option lang="pt-BR" value="pt-BR">Português</option>
-        </select>
-        <button className="icon-button theme-toggle" type="button" aria-label={t("Dark theme")} aria-pressed={theme === "dark"}
-          title={theme === "dark" ? t("Switch to light theme") : t("Switch to dark theme")} onClick={toggleTheme}>
-          {theme === "dark" ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
-        </button>
+        <span className="topbar-divider" aria-hidden="true" />
+        <button className="icon-button ai-toggle" type="button" title="Saci AI" aria-label="Saci AI" aria-expanded={aiOpen}
+          onClick={()=>{setDraftAi(undefined);showAi(!aiOpen)}}><Sparkles size={17}/></button>
         <button className="icon-button" type="button" aria-label={t("Settings")} title={t("Settings") + " · Ctrl+,"}
           aria-haspopup="dialog" onClick={() => setTool("settings")}>
           <Settings size={17} aria-hidden="true" />
         </button>
-        <button className="icon-button" type="button" aria-label={t("About Saci")} title={t("About Saci")}
-          aria-haspopup="dialog" onClick={() => setTool("about")}>
-          <Info size={17} aria-hidden="true" />
-        </button>
       </TitleBar>
 
-      <div className="layout" data-sidebar-open={sidebarOpen} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
+      <div className="layout" data-ai={aiOpen} data-sidebar-open={sidebarOpen} style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
         <aside className="sidebar" id="catalog-sidebar" aria-label={t("Database explorer")} hidden={!sidebarOpen}>
           <ExplorerPanel onSearch={databases.length ? () => openObjectSearch() : undefined}>
             {databases.length === 0 && <div className="start-connection">
@@ -1396,7 +1482,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                         selectTab(tab.id);
                         setMenu({ kind: "tab", tabId: tab.id, point: menuPoint(event) });
                       }} onKeyDown={(event) => navigateTabs(event, index)}>
-                      {tab.activity === "running" ? <LoaderCircle className="tab-spinner" size={14} /> : tab.dataView ? <Table2 size={14} /> : <FileCode2 size={14} />}
+                      {tab.activity === "running" ? <LoaderCircle className="tab-spinner" size={14} /> : tab.dataView ? <Table2 size={14} /> : tab.aiTurn ? <Sparkles size={14} /> : <FileCode2 size={14} />}
                       {tab.pinned && <Pin size={12} aria-label={t("Pinned")}/>}
                       <span className="query-tab-text">{tabLabel}{!!changes[tab.id] && <b title={t("Unsaved grid changes")}> · {changes[tab.id]}</b>}
                         {label && <small title={label} data-connected={Boolean(database)} data-connection-color={environmentColor(policyFor(tab)) ?? profile?.color ?? undefined}>{label}</small>}
@@ -1515,7 +1601,10 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                   </div>
                   <SqlEditor snippets={tab.id===activeTab.id ? snippets : noSnippets} onCursor={(line,column)=>updateTab(tab.id,{ cursor:[line,column] })} active={tab.id === activeTab.id && expandedPane !== "output"} initialSql={tab.initialSql} theme={theme}
                     catalogScope={tabDatabase?.session} catalogRevision={tabDatabase?.catalogRevision}
-                    onDocumentChange={storage.markDirty}
+                    onDocumentChange={()=>{
+                      storage.markDirty();
+                      if (tab.aiTurn) updateTab(tab.id,{aiTurn:undefined});
+                    }}
                     onMenu={point => setMenu({ kind: "editor", tabId: tab.id, point })}
                     onFindObject={() => openObjectSearch(tabDatabase)}
                     onGoToDefinition={(editor) => goToDefinition(editor, tabDatabase)}
@@ -1538,7 +1627,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                         cancelling={tab.cancellation === "requested"} viewSwitch={viewSwitch} layoutAction={expandOutput} />
                     )}
                     {((tab.id === activeTab.id && (tab.view !== "plan" || !tab.plan)) || tab.query.result?.editTarget) && (
-                      <GridContext.Provider value={{ id: tab.id, work: gridWork.current, report }}><QueryResults progress={tab.progress} onRelated={relation=>{
+                      <GridContext.Provider value={{ id: tab.id, work: gridWork.current, report }}><QueryResults chart={tab.view==="chart"} progress={tab.progress} onRelated={relation=>{
                         const origin=databases.find(db=>querySessions.current.get(tab.id)?.get(db.key)===tab.query.scope && tab.query.scope);
                         if(origin) openRelation(origin,relation);
                       }} key={tab.query.result?.executionId ?? undefined} sessionId={tab.query.sessionId} scope={tab.query.scope} database={tab.query.database}
@@ -1557,7 +1646,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                           columnOrders: new Map(current.columnOrders).set(tab.resultIndex, order),
                         }))}
                         onResetColumnWidths={tab.columnWidths?.size ? () => updateTab(tab.id, { columnWidths: undefined }) : undefined}
-                        onIndexChange={(index) => updateTab(tab.id, { resultIndex: index })} /></GridContext.Provider>
+                        onIndexChange={(index) => updateTab(tab.id, { resultIndex: index, view:"grid" })} /></GridContext.Provider>
                     )}
                   </div>
                 )}
@@ -1574,10 +1663,17 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
             <span data-connection-color={environmentColor(policy)}>{environmentLabel(policy)} {policy.readOnly && t("Read-only")}</span>
             {selectedDatabase && <span title={idleTabs.map(titleOf).join(", ")}>{t("Query sessions: {0} · Idle: {1}", sessionCount, idleTabs.length)}{policy.maxSessions > 0 && " / " + policy.maxSessions}</span>}
             {isTauri() && !activeTab.dataView && <label><input type="checkbox" checked={privateTab(activeTab)} disabled={policy.private || !!activeTab.activity}
-              onChange={e => updateTab(activeTab.id, { privateTab: e.target.checked,samples:undefined })}/>{t("Private tab")}</label>}
+              onChange={e => updateTab(activeTab.id, { privateTab: e.target.checked,samples:undefined,aiTurn:undefined,aiPrivateThread:undefined })}/>{t("Private tab")}</label>}
             {isTauri() && <label><input type="checkbox" checked={encrypted} disabled={!!loadError} onChange={e => setEncrypted(e.target.checked)}/>{t("Encrypt workspace")}</label>}
           </footer>
         </main>
+        {aiOpen&&<AiPanel key={aiSession} scope={selectedDatabase?.session} revision={selectedDatabase?.catalogRevision}
+          name={selectedDatabase?connectionLabel(selectedDatabase):""} connection={aiKey} profile={selectedDatabase?.profileId}
+          memory={chats.current} session={aiSession} privateTab={privateTab(activeTab)} draft={draftAi} prepare={prepareAi}
+          source={sameSource&&statement?.columns?{...statement,columns:statement.columns}:undefined}
+          settings={()=>setTool("ai")} close={()=>{showAi(false);setDraftAi(undefined)}}
+          open={openAiQuery}
+          save={sql=>libraryDialog(entry(sql,"Saci AI",activeTab.connection))}/>}
         {checkingClose && <div className="closing-shield" />}
         {dialog}
       </div>
@@ -1593,6 +1689,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
             hint: "Ctrl+Enter", disabled: actionsDisabled, run: () => executeFromEditor("query") },
           { label: "EXPLAIN", icon: ListTree, disabled: actionsDisabled, run: () => executeFromEditor("explain") },
           null, ...editActions(editor, setObjectNotice), null,
+          ...suggestions().slice(0,7).map((label,i)=>({label,icon:Sparkles,run:()=>prepareAi(i),disabled:!selectedDatabase||!isTauri()})),null,
           { label: t("Find and replace"), icon: Search, hint: "Ctrl+F", run: find },
           { label: t("Format SQL"), icon: AlignLeft, hint: "Shift+Alt+F", run: format },
           { label: t("Validate SQL"), icon: SquareCheck, disabled: !isTauri(), run: validate },
@@ -1614,8 +1711,8 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         run:()=>setConnectionManager({initialProfileId:"",initialName:profile.name,initialTarget:profile.target})
       }))}/>}
       {tool==="rename" && <Rename title={titleOf(activeTab)} close={closeTool} save={title=>updateTab(activeTab.id,{title})}/>}
-      {(tool === "settings" || tool === "format") && <SettingsDialog
-        close={closeTool} initial={tool === "format" ? "format" : "general"} commands={commands}
+      {(tool === "settings" || tool === "ai" || tool === "format") && <SettingsDialog
+        close={closeTool} initial={tool === "settings" ? "general" : tool} commands={commands}
         mode={mode} changeMode={changeMode} changeLocale={value => setLocale(changeLanguage(value))}
         change={changePreferences} storageError={settingsError} encrypted={encrypted}
         changeEncrypted={loadError ? undefined : setEncrypted}

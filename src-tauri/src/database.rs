@@ -130,6 +130,18 @@ impl Session {
         Ok(catalog)
     }
 
+    pub(crate) async fn history_source(
+        &self,
+        scope: &crate::catalog::CatalogScope,
+    ) -> Option<HistoryConnection> {
+        match self.0.lock().await.get(&scope.tab_id) {
+            Some(TabConnection::Connected(tab)) if tab.info.id == scope.connection_id => {
+                Some(tab.info.history_connection())
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) async fn catalog(
         &self,
         tab_id: u32,
@@ -1287,7 +1299,7 @@ pub async fn cancel_query(
     result.await.unwrap_or(Ok(false))
 }
 
-async fn send_cancel(token: &CancelToken) -> Result<bool, String> {
+pub(crate) async fn send_cancel(token: &CancelToken) -> Result<bool, String> {
     let tls = tls_connector()?;
     tokio::time::timeout(Duration::from_secs(5), token.cancel_query(tls))
         .await

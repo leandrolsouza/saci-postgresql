@@ -116,7 +116,7 @@ impl Workspace {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Sealed {
+pub(crate) struct Sealed {
     nonce: [u8; 12],
     ciphertext: Vec<u8>,
 }
@@ -129,7 +129,7 @@ fn crypto_error() -> String {
     .into()
 }
 
-fn workspace_key(service: &str, create: bool) -> Result<Aes256Gcm, String> {
+pub(crate) fn workspace_key(service: &str, create: bool) -> Result<Aes256Gcm, String> {
     let entry = keyring::Entry::new(service, "workspace-aes256-v1").map_err(|_| crypto_error())?;
     let bytes = match entry.get_secret() {
         Ok(key) => key,
@@ -142,7 +142,7 @@ fn workspace_key(service: &str, create: bool) -> Result<Aes256Gcm, String> {
     };
     Aes256Gcm::new_from_slice(&bytes).map_err(|_| crypto_error())
 }
-fn seal(workspace: &Workspace, key: &Aes256Gcm) -> Result<Sealed, String> {
+pub(crate) fn seal(workspace: &impl Serialize, key: &Aes256Gcm) -> Result<Sealed, String> {
     let nonce = Aes256Gcm::generate_nonce(&mut OsRng);
     let bytes = serde_json::to_vec(workspace).map_err(|_| crypto_error())?;
     let ciphertext = key
@@ -153,7 +153,10 @@ fn seal(workspace: &Workspace, key: &Aes256Gcm) -> Result<Sealed, String> {
         ciphertext,
     })
 }
-fn unseal(data: Sealed, key: &Aes256Gcm) -> Result<Workspace, String> {
+pub(crate) fn unseal<T: serde::de::DeserializeOwned>(
+    data: Sealed,
+    key: &Aes256Gcm,
+) -> Result<T, String> {
     let bytes = key
         .decrypt(Nonce::from_slice(&data.nonce), data.ciphertext.as_slice())
         .map_err(|_| crypto_error())?;
@@ -205,12 +208,15 @@ mod tests {
         w.encrypted = true;
         let key = Aes256Gcm::new(&Aes256Gcm::generate_key(OsRng));
         assert_eq!(
-            unseal(seal(&w, &key).unwrap(), &key).unwrap().tabs[0].sql,
+            unseal::<Workspace>(seal(&w, &key).unwrap(), &key)
+                .unwrap()
+                .tabs[0]
+                .sql,
             "select 42"
         );
         let mut data = seal(&w, &key).unwrap();
         data.ciphertext[0] ^= 1;
-        assert!(unseal(data, &key).is_err());
+        assert!(unseal::<Workspace>(data, &key).is_err());
     }
 }
 

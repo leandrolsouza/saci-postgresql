@@ -164,6 +164,35 @@ pub async fn export_csv(
     .await
 }
 
+// A read-only AI session ends after the preview. Export exactly those rows without re-running SQL.
+#[tauri::command]
+pub async fn export_preview(
+    window: WebviewWindow,
+    columns: Vec<String>,
+    rows: Vec<Vec<Option<String>>>,
+    format: Format,
+) -> Result<bool, String> {
+    let mut builder = CsvBuilder::new();
+    builder
+        .append(columns.iter().map(|c| Some(c.as_str())))
+        .await
+        .map_err(|e| e.to_string())?;
+    for row in &rows {
+        builder
+            .append(row.iter().map(Option::as_deref))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let csv = builder.finish().await.map_err(|e| e.to_string())?;
+    save(
+        window,
+        std::sync::Arc::new(csv),
+        format,
+        tr("preview", "previa").into(),
+    )
+    .await
+}
+
 #[tauri::command]
 pub async fn export_table(
     window: WebviewWindow,

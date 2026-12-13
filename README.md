@@ -8,7 +8,7 @@
 
 Saci is a desktop PostgreSQL client prototype built with Tauri 2, React, CodeMirror, and `tokio-postgres`.
 
-English is the default language. Choose **Português** or **English** next to the theme button in the top bar. The interface changes immediately and Saci saves the preference locally. Existing SQL, database values, and messages from PostgreSQL stay in their original language.
+English is the default language. Choose **Português** or **English** in **Settings → General → Language**. The interface changes immediately and Saci saves the preference locally. Existing SQL, database values, and messages from PostgreSQL stay in their original language.
 
 ## Windows x64
 
@@ -44,7 +44,7 @@ npm run tauri dev
 2. Edit the sample SQL and click **Run** or press **Ctrl+Enter** (**⌘+Enter** on macOS). Saci runs the selection or the statement under the cursor. To run the entire editor, open the arrow beside **Run** and choose **Run script**, or press **Ctrl+Shift+Enter** (**⌘+Shift+Enter** on macOS).
 3. Read the output in **Results**. For multiple outputs, switch between **Result 1**, **Result 2**, and subsequent tabs. **More** lists tabs that do not fit. With a result tab focused, use the left and right arrow keys to switch outputs.
 
-Use the moon or sun button in the top bar to switch themes. Saci remembers your choice.
+Choose a theme in **Settings → Appearance**. Saci remembers your choice.
 
 ## Settings
 
@@ -56,6 +56,22 @@ Click the gear in the top bar or press **Ctrl+,** (**⌘+,** on macOS). Search b
 - In **Privacy**, manage workspace encryption and history retention. On Windows, **Updates** lets you toggle startup checks or use **Check now** to check for a release. Installation runs before tab restoration.
 
 **Restore defaults** asks for confirmation and preserves profiles, encryption, history and open tabs.
+
+## Saci AI
+
+In the desktop app, open **Settings → Saci AI**. Choose Ollama, LM Studio, OpenAI, Gemini, Claude, Amazon Bedrock, Grok, OpenRouter or an OpenAI-compatible API. Enter the API base URL and key if needed, **Test & list models**, choose a chat model and **Save provider**. Saving the first provider enables AI. Keys stay in the system keychain. Remote providers require HTTPS and may charge for use.
+
+**Amazon Bedrock (API key)** uses the regional [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html). Enter the AWS region and a Bedrock API key. Listing uses `bedrock:ListFoundationModels` and `bedrock:ListInferenceProfiles`. You can also enter a compatible model or inference profile ID manually. The chat needs `bedrock:InvokeModel` and returns complete answers. Listing a model does not guarantee access.
+
+1. Connect a database and open **Saci AI** from the top bar. Each connection starts in **Local only** mode, which permits loopback addresses. Verify that your server also runs inference locally. When choosing a remote provider, confirm **Allow for this connection**. This applies to all remote providers on that connection. Change or revoke access under **Context & privacy → Access**.
+2. Click the shield next to the database to open **Context & privacy**. There, select metadata and enter business rules. Automatic selection considers table names and foreign keys. Mention a table with `@public.customers`. Metadata controls apply to the model context. PostgreSQL permissions determine which data can be read.
+3. Choose the provider and model below the message box. The star follows the default provider. Refresh the list after installing a model. Saci remembers your choice per provider and connection. Ask “How many customers do we have?”, review the SQL and click **Run**. Enable **Auto-run** next to **Tools** (the **+** inside the message box) to run data requests automatically on this connection. Asking for SQL, explanations or corrections keeps the response available for review. Use the editor menu or **Tools** to explain, fix or optimize SQL and get index suggestions. Run **EXPLAIN** in the same tab before preparing a plan analysis.
+4. **Run** opens the SQL in an editor tab and displays the result in the main grid. AI execution uses a separate read-only session. Follow up with “Group them by state” to reuse the tab. A new topic, a manual edit or a pinned tab opens a new tab. The chat summarizes the result. **View query** brings back the available preview without querying the database. **Run again** fetches fresh data.
+5. Switch between the grid and a chart for compatible results from AI or manual SQL. Charts show up to 30 rows. Export the AI preview as CSV, XLSX or JSON without rerunning SQL. You can also compare two rows. Drag the panel divider to resize it. Double-click to restore its default width. Use **+** in the header for a new conversation or **Recent conversations** to resume one. The last 50 turns are shared across conversations in this session. Under **More options**, export the current conversation as Markdown or delete it. Metrics use preview rows in result order.
+
+**Privacy.** The provider receives your question, rules, permitted metadata and up to six recent turns for the same model and context. Review SQL, errors and plans for sensitive data before sending. Attaching results shares up to 50 rows with the next message. Optional encrypted profile history keeps up to 50 turns, excluding grids and turns with attachments. Logging SQL to plain text query history is a separate option. Private tabs skip both histories. Local settings and business rules are unencrypted. Keep secrets out of them.
+
+**Execution.** AI runs a single SELECT with supported functions and schema-qualified tables in an isolated read-only transaction. Editor transactions and temporary tables stay separate. Initial limits are 500 rows, 4 MiB of preview data and 30 seconds. A shorter profile timeout takes precedence. Use a least-privilege read account and trusted objects. Database views, types and extensions can run code. Verify the model's assumptions and SQL. Opening SQL in the editor uses the editor's normal execution policy.
 
 ## Connections and profiles
 

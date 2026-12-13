@@ -40,6 +40,7 @@ impl HistoryConnection {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum HistoryMode {
+    Ai,
     Query,
     Explain,
     Analyze,

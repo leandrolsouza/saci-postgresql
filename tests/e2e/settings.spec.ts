@@ -144,7 +144,9 @@ test("grid settings apply to execution and preserve NULL versus empty text", asy
 test("settings remain accessible at maximum scale on the smallest window", async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 580 });
   await page.goto("/");
-  await page.locator(".language-picker").selectOption("pt-BR");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Language").selectOption("pt-BR");
+  await page.keyboard.press("Escape");
   const settings = page.getByRole("button", { name: "Configurações", exact: true });
   await settings.click();
   const dialog = page.getByRole("dialog");

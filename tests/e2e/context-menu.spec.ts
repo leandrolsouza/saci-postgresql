@@ -65,7 +65,9 @@ test("menu stays on screen, restores focus and leaves form editing available", a
 });
 
 test("tab actions target the clicked tab in Portuguese", async ({ page }) => {
-  await page.locator(".language-picker").selectOption("pt-BR");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Language").selectOption("pt-BR");
+  await page.keyboard.press("Escape");
   await page.locator(".tab-add").first().click();
   const tabs = page.getByRole("tab");
   await expect(tabs).toHaveCount(2);

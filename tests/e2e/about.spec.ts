@@ -9,7 +9,8 @@ test("About fits the smallest window and copies the version", async ({ page }) =
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "About Saci" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("navigation").getByRole("button", { name: "About Saci" }).click();
   const dialog = page.getByRole("dialog", { name: "About Saci" });
   await expect(dialog).toBeVisible();
   expect(await dialog.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -22,7 +23,9 @@ test("About fits the smallest window and copies the version", async ({ page }) =
 
 test("Sobre o Saci opens from the command palette and links to the project", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Language" }).selectOption("pt-BR");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Language").selectOption("pt-BR");
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Shift+p");
   await page.getByRole("dialog").getByRole("searchbox").fill("Sobre o Saci");
   await page.keyboard.press("Enter");

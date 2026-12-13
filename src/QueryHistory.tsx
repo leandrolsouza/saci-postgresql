@@ -12,12 +12,12 @@ export type HistoryEntry = {
   sql: string;
   elapsedMs: number;
   recordedAt: number;
-  mode: "query" | "explain" | "analyze" | "commit" | "rollback";
+  mode: "ai" | "query" | "explain" | "analyze" | "commit" | "rollback";
   status: "success" | "error" | "cancelled";
 };
 type History = { retentionDays: number; entries: HistoryEntry[] };
 
-const modes = { query: "SQL", explain: "EXPLAIN", analyze: "EXPLAIN ANALYZE", commit: "Commit", rollback: "Rollback" };
+const modes = { ai:"Saci AI", query: "SQL", explain: "EXPLAIN", analyze: "EXPLAIN ANALYZE", commit: "Commit", rollback: "Rollback" };
 const statuses = { get success() { return t("Success"); }, get error() { return t("Error"); }, get cancelled() { return t("Canceled"); } };
 
 function labelFor({ profileName, target: { database, user, host, port } }: HistoryConnection) {

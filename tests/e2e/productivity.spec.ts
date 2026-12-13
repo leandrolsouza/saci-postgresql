@@ -50,7 +50,9 @@ test("rename, pin, duplicate, reorder, close others and restore", async ({ page 
 });
 
 test("favorite snippets can be found and inserted in Portuguese", async ({ page }) => {
-  await page.getByRole("combobox", { name: "Language" }).selectOption("pt-BR");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Language").selectOption("pt-BR");
+  await page.keyboard.press("Escape");
   await command(page, "Salvar consulta");
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Nome", { exact: true }).fill("meutrecho");

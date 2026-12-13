@@ -10,7 +10,9 @@ test("profile safeguards remain available in Portuguese", async ({ page }) => {
   await expect(page.locator(".protection-fields select")).toHaveValue("production");
   await expect(page.getByLabel("Read-only", { exact: true })).toBeChecked();
   await page.keyboard.press("Escape");
-  await page.getByRole("combobox", { name: "Language" }).selectOption("pt-BR");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("dialog").getByLabel("Language").selectOption("pt-BR");
+  await page.keyboard.press("Escape");
   await page.locator("#active-connection").selectOption("new");
   await page.getByText("Proteção, privacidade e limites").click();
   await expect(page.getByLabel("Somente leitura", { exact: true })).toBeVisible();

@@ -7,7 +7,8 @@ export function clampPaneSize(value: number, { min, max }: PaneSize) {
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
-export function PaneResizeHandle({ value, size, orientation, label, controls, onChange, onReset }: {
+export function PaneResizeHandle({ value, size, orientation, reverse = false, label, controls, onChange, onReset }: {
+  reverse?: boolean;
   value: number;
   size: PaneSize;
   orientation: "horizontal" | "vertical";
@@ -19,6 +20,7 @@ export function PaneResizeHandle({ value, size, orientation, label, controls, on
   const drag = useRef<{ pointerId: number; position: number; value: number; scale: number } | null>(null);
   const sideways = orientation === "vertical";
 
+  const direction = reverse ? -1 : 1;
   function moveWithKeyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Enter") {
@@ -27,8 +29,8 @@ export function PaneResizeHandle({ value, size, orientation, label, controls, on
       return;
     }
     const next: Record<string, number> = {
-      [sideways ? "ArrowLeft" : "ArrowUp"]: value - size.step,
-      [sideways ? "ArrowRight" : "ArrowDown"]: value + size.step,
+      [sideways ? "ArrowLeft" : "ArrowUp"]: value - direction * size.step,
+      [sideways ? "ArrowRight" : "ArrowDown"]: value + direction * size.step,
       Home: size.min,
       End: size.max,
     };
@@ -62,7 +64,7 @@ export function PaneResizeHandle({ value, size, orientation, label, controls, on
         const start = drag.current;
         if (start?.pointerId === event.pointerId) {
           const position = sideways ? event.clientX : event.clientY;
-          onChange(clampPaneSize(start.value + (position - start.position) * start.scale, size));
+          onChange(clampPaneSize(start.value + direction * (position - start.position) * start.scale, size));
         }
       }}
       onLostPointerCapture={(event) => {

@@ -1,6 +1,8 @@
+import { ResultChart, type Grid } from "./ai/Report";
+import { l } from "./ai/settings";
 import { DiagnosticCopy } from "./Productivity";
 import { t, formats } from "./i18n";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { AlertCircle, Columns3, Download, LoaderCircle, RotateCcw, Table2, Terminal, type LucideIcon } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { CatalogScope, Column, RelationTarget } from "./catalog";
@@ -25,6 +27,7 @@ function metrics(p:Progress){
   return t("{0} read · DataRow {1} KiB · Grid ≈{2} KiB · Temp {3} KiB",p.rows,kb(p.wire),kb(p.grid),kb(p.disk));
 }
 export type QueryResult = {
+  aiPreview?: boolean;
   historyRecorded?:boolean;
   progress?:Progress;
   statements: StatementResult[];
@@ -55,7 +58,7 @@ export function PanelAction({ label, icon: Icon, onClick, disabled }: {
   );
 }
 
-function ExportCsv({ tabId, csvId, index }: { tabId: number; csvId: string; index: number }) {
+function ExportCsv({ source }: { source: { preview: Grid } | { tabId: number; csvId: string; index: number } }) {
   const [format,setFormat]=useState("csv");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -69,7 +72,9 @@ function ExportCsv({ tabId, csvId, index }: { tabId: number; csvId: string; inde
     setSaved(false);
     setError("");
     try {
-      setSaved(await invoke<boolean>("export_csv", { tabId, resultId: csvId, statementIndex: index,format }));
+      setSaved(await ("preview" in source
+        ? invoke<boolean>("export_preview", { columns: source.preview.columns, rows: source.preview.rows, format })
+        : invoke<boolean>("export_csv", { tabId: source.tabId, resultId: source.csvId, statementIndex: source.index, format })));
     } catch (reason) {
       setError(t("Could not export. {0}", String(reason)));
     } finally {
@@ -91,11 +96,15 @@ function ExportCsv({ tabId, csvId, index }: { tabId: number; csvId: string; inde
   );
 }
 
+
+
 export function QueryResults({
+  chart,
   progress,onRelated,sessionId, scope, database, result, index, onIndexChange, error, running, cancelling, editDisabled, visible = true,
   columnWidths, onColumnWidthsChange, onResetColumnWidths, columnOrder, onColumnOrderChange, viewSwitch, layoutAction,
   emptyHint = t("Click Run to see results here."),
 }: {
+  chart?: boolean;
   progress?:Progress;
   onRelated:(target:RelationTarget)=>void;
   sessionId?: number;
@@ -123,6 +132,7 @@ export function QueryResults({
   const panelId = useId();
   const grid = useRef<ResultGridHandle>(null);
   const target = result?.editTarget;
+  const data = selected?.columns ? {columns:selected.columns, rows:selected.rows, truncated:selected.truncated} : undefined;
   const edits = useGridEdits({ onRelated,relation: target?.relation, scope, database, query: true, disabled: editDisabled,
     page: target && selected ? { ...target, rows: selected.rows } : undefined,
   });
@@ -134,16 +144,17 @@ export function QueryResults({
         {viewSwitch}
         {database && <span className="result-database" title={t("Result database: {0}", database)}>{database}</span>}
         <div className="result-tools">
-          {edits.toolbar}
+          {!chart && edits.toolbar}
           {result && <span className="elapsed">{formats().numbers.format(result.elapsedMs)} ms</span>}
-          {Boolean(selected?.columns?.length) && (
+          {!chart && Boolean(selected?.columns?.length) && (
             <PanelAction label={t("Fit columns")} icon={Columns3} onClick={() => grid.current?.fitAllColumns()} />
           )}
-          {(selected?.columns || onResetColumnWidths) && (
+          {!chart && (selected?.columns || onResetColumnWidths) && (
             <PanelAction label={t("Reset widths")} icon={RotateCcw} disabled={!onResetColumnWidths} onClick={onResetColumnWidths} />
           )}
+          {result?.aiPreview && data && isTauri() && <ExportCsv source={{preview:data}} />}
           {sessionId !== undefined && selected?.columns && !selected.csvError && result?.csvId && (
-            <ExportCsv key={`${result.csvId}:${index}`} tabId={sessionId} csvId={result.csvId} index={index} />
+            <ExportCsv key={`${result.csvId}:${index}`} source={{tabId:sessionId,csvId:result.csvId,index}} />
           )}
           {layoutAction}
         </div>
@@ -157,7 +168,7 @@ export function QueryResults({
         {edits.notice && <p className="data-edit-notice" role="status">{edits.notice} {edits.needsRefresh && t("Run the query again to refresh the results.")}</p>}
         {result?.progress?.quick && <strong className="result-notice">{t("Quick preview · Exports contain only the limited result.")}</strong>}
         {running && progress && <div role="status" className="result-footer">{metrics(progress)}</div>}
-        {selected?.columns ? (
+        {chart && data ? <ResultChart key={index} grid={data} /> : selected?.columns ? (
           <ResultGrid relation={target?.relation} key={index} ref={grid} columns={selected.columns} rows={edits.rows ?? selected.rows} truncated={selected.truncated}
             cellActions={edits.cellActions} cellPending={edits.cellPending}
             columnWidths={columnWidths} onColumnWidthsChange={onColumnWidthsChange}
@@ -171,7 +182,7 @@ export function QueryResults({
             {!running && !result && <p>{emptyHint}</p>}
           </div>
         )}
-        {selected?.columns && <div className="result-footer" role="status">{selected.truncated ? t("Showing {0} of {1} rows", formats().numbers.format(selected.rows.length), formats().numbers.format(selected.rowCount)) : `${formats().numbers.format(selected.rows.length)} ${selected.rows.length === 1 ? t("row") : t("rows")}`}{result?.progress && <> · {metrics(result.progress)}</>}</div>}
+        {selected?.columns && <div className="result-footer" role="status">{selected.truncated && result?.aiPreview ? l("Limited preview","Prévia limitada")+" · "+selected.rows.length : selected.truncated ? t("Showing {0} of {1} rows", formats().numbers.format(selected.rows.length), formats().numbers.format(selected.rowCount)) : `${formats().numbers.format(selected.rows.length)} ${selected.rows.length === 1 ? t("row") : t("rows")}`}{result?.progress && <> · {metrics(result.progress)}</>}</div>}
       </div>
       {edits.dialogs}
     </section>
