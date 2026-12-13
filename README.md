@@ -103,7 +103,7 @@ Open the command palette from **SQL** or with **Ctrl+Shift+P**. Use ⌘ instead 
 
 Double-click a tab to rename it, drag to reorder within its pinned or unpinned group, or right-click to open commands. **Ctrl+Shift+A** searches tabs. Batch closing skips pinned tabs and checks all pending work before closing. **Ctrl+Shift+T** restores up to 20 recently closed non-private tabs without results or transactions.
 
-The explorer lists recent and favorite profiles. **Import profiles** reads Saci JSON such as `connection-profiles.json`. Choose a profile and review its settings before saving. Credentials are ignored. The footer displays initial connection metadata, cursor position, results, pending work and active SQL session disconnections.
+Star a profile in Explorer to keep it near the top. **Saved connections** lists only disconnected profiles, with favorites first and recently used profiles next. **Import profiles** reads Saci JSON such as `connection-profiles.json`. Choose a profile and review its settings before saving. Credentials are ignored. The footer displays initial connection metadata, cursor position, results, pending work and active SQL session disconnections.
 
 ## Tabs, sessions, and transactions
 

@@ -24,8 +24,14 @@ test.beforeEach(async ({ page }) => {
             case "plugin:window|is_decorated":
               return true;
             case "list_profiles":
-              return [{ id: "demo", name: "Demo", target }];
+              return [
+                { id: "demo", name: "Demo", target },
+                { id: "dev", name: "Development", target: { ...target, database: "dev" } },
+                { id: "stage", name: "Staging", target: { ...target, database: "stage" } },
+              ];
             case "connect_profile":
+              if (args.profileId !== "demo") return { id: args.profileId, target: { ...target, database: args.profileId } };
+              return { id: "session", target };
             case "connect_query_tab":
               return { id: "session", target };
             case "completion_catalog":
@@ -91,6 +97,34 @@ test.beforeEach(async ({ page }) => {
   });
   await page.goto("/");
   await page.locator("#active-connection").selectOption("profile:demo");
+});
+
+test("Explorer keeps profiles in one group and preserves stars across disconnects", async ({ page }) => {
+  const sidebar = page.locator(".sidebar");
+  const saved = sidebar.locator(".saved-connections");
+  const connected = sidebar.locator(".explorer-connection");
+  const star = sidebar.getByRole("button", { name: "Favorite · Staging", exact: true });
+  await expect(connected.locator("strong")).toHaveText(["Demo"]);
+  await expect(saved).not.toHaveAttribute("open");
+  await saved.locator("summary").click();
+  await expect(saved.locator(".saved-connection span")).toHaveText(["Development", "Staging"]);
+  await saved.getByRole("button", { name: "Staging", exact: true }).click();
+  await expect(connected.locator("strong")).toHaveText(["Demo", "Staging"]);
+  await expect(saved.locator(".saved-connection span")).toHaveText(["Development"]);
+  await star.focus();
+  await star.press("Space");
+  await expect(connected.locator("strong")).toHaveText(["Staging", "Demo"]);
+  await connected.first().getByRole("button", { name: "Connection options" }).click();
+  await sidebar.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(connected.locator("strong")).toHaveText(["Demo"]);
+  await expect(saved.locator(".saved-connection span")).toHaveText(["Staging", "Development"]);
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  await star.click();
+  await expect(star).toHaveAttribute("aria-pressed", "false");
+  await expect(saved.locator(".saved-connection span")).toHaveText(["Staging", "Development"]);
+  await saved.getByRole("button", { name: "Development", exact: true }).click();
+  await saved.getByRole("button", { name: "Staging", exact: true }).click();
+  await expect(saved).toHaveCount(0);
 });
 
 test("AI opens a protected result in the editor, reuses only untouched follow-ups and restores snapshots", async ({
@@ -169,7 +203,53 @@ test("results keep search and grid actions accessible with the AI panel open", a
   expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await action("More").click();
   await page.getByRole("menuitem", { name: "Column settings" }).click();
-  await expect(output.locator(".grid-settings:visible")).toContainText("Freeze first columns");
+  const settings = output.getByRole("dialog", { name: "Columns" });
+  await settings.getByRole("spinbutton", { name: "Freeze first columns" }).fill("1");
+  await settings.getByRole("searchbox").fill("reg");
+  await expect(settings.getByRole("checkbox")).toHaveCount(1);
+  await settings.getByRole("checkbox").uncheck();
+  await expect(settings).toContainText("1 of 2 visible");
+  await settings.getByRole("searchbox").clear();
+  await expect(settings.getByRole("checkbox", { name: /^n/ })).toBeDisabled();
+  await settings.getByLabel("Format n", { exact: true }).selectOption("USD");
+  await settings.getByRole("button", { name: "Show all columns" }).click();
+  await expect(settings.getByLabel("Format n", { exact: true })).toHaveValue("USD");
+  await settings.getByRole("button", { name: "Done" }).click();
+  await expect(settings).toBeHidden();
+});
+
+test("record viewer follows the filtered grid and keeps the field search across rows", async ({ page }) => {
+  await page.locator(".cm-content").press("Control+Enter");
+  const output = page.locator(".query-results:visible");
+  await output.locator(".record-button").first().click();
+  const viewer = output.getByRole("dialog", { name: /View record/ });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (value: string) => sessionStorage.setItem("copied", value) },
+    });
+  });
+  const copy = viewer.getByRole("button", { name: "Copy value · region" });
+  await expect(copy).toHaveCSS("opacity", "1");
+  await copy.click();
+  await expect(copy.locator(".lucide-check")).toBeVisible();
+  expect(await page.evaluate(() => sessionStorage.getItem("copied"))).toBe("A");
+  await viewer.getByRole("searchbox").fill("region");
+  await expect(viewer.locator("code")).toHaveText("A");
+  await viewer.getByRole("button", { name: "Next record" }).click();
+  await expect(viewer.locator("code")).toHaveText("B");
+  await page.keyboard.press("Escape");
+  await output.getByRole("searchbox").fill("17");
+  await output.locator(".result-cell").first().press("Alt+Enter");
+  await expect(viewer.getByRole("heading")).toHaveText("View record #2");
+  await expect(viewer.locator("code")).toHaveText(["B", "17"]);
+  await expect(viewer.getByRole("button", { name: "Previous record" })).toBeDisabled();
+  await expect(viewer.getByRole("button", { name: "Next record" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await output.locator(".result-cell").last().click();
+  const cell = output.getByRole("dialog", { name: "Cell value" });
+  await cell.getByRole("button", { name: "Copy value", exact: true }).click();
+  await expect(cell.getByRole("status")).toHaveText("Copied");
+  expect(await page.evaluate(() => sessionStorage.getItem("copied"))).toBe("17");
 });
 
 test("manual SQL shares the chart switch", async ({ page }) => {

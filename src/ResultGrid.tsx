@@ -1,16 +1,19 @@
 import { PreferencesContext } from "./preferences";
+import { CopyButton } from "./CopyButton";
 import { t, language } from "./i18n";
 import { clipboardData, displayValue, CellContent } from "./gridTools";
 import type { RelationTarget } from "./catalog";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Ellipsis, RotateCcw, Search, X, type LucideIcon, Copy, Columns3, Filter, Maximize2, Rows3 } from "lucide-react";
+import { Check, Pin, Eye, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, RotateCcw, Search, Table2, X, type LucideIcon, Copy, Columns3, Filter, Maximize2, Rows3 } from "lucide-react";
 import { ContextMenu, menuPoint, type MenuAction, type MenuPoint } from "./ContextMenu";
 import {
   memo,
   useCallback,
   useContext,
+  useEffect,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,6 +32,107 @@ function globalFormat(value: string, display: string) {
 type Row = (string | null)[];
 type Cell = { row: number; column: number; value: string | null };
 type GridColumn = { name: string; key: string; sourceIndex: number; defaultWidth: number };
+
+function RecordViewer({ columns, row, index, indices, offset, relation, onRecord }: {
+  columns: GridColumn[];
+  row: Row;
+  index: number;
+  indices: number[];
+  offset: number;
+  relation?: RelationTarget;
+  onRecord: (index?: number) => void;
+}) {
+  const { nullLabel } = useContext(PreferencesContext);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [query, setQuery] = useState("");
+  const [hideNull, setHideNull] = useState(false);
+  const [feedback, setFeedback] = useState<{ key?: string; message: string }>();
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(undefined), 1800);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+  const position = indices.indexOf(index);
+  const term = query.trim().toLowerCase();
+  const fields = columns.filter(({ name, sourceIndex }) => {
+    const value = row[sourceIndex];
+    return !(hideNull && value == null) && (!term || name.toLowerCase().includes(term) ||
+      (value ?? nullLabel).toLowerCase().includes(term));
+  });
+  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  async function copyField(key: string, name: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback({ key, message: t("Copied") + " · " + name });
+    } catch {
+      setFeedback({ message: t("Copy failed") });
+    }
+  }
+  function move(step: number) {
+    setFeedback(undefined);
+    onRecord(indices[position + step]);
+  }
+  return (
+    <dialog className="cell-dialog column-settings record-viewer" ref={dialog} aria-labelledby={title}
+      onClose={() => onRecord(undefined)}>
+      <header className="object-header">
+        <Rows3 className="object-symbol" size={21} aria-hidden="true" />
+        <div className="object-identity">
+          <h2 id={title} aria-live="polite">{t("View record")} #{offset + index + 1}</h2>
+          <div>
+            {relation && <span title={`${relation.schema}.${relation.name}`}>{relation.schema}.{relation.name}</span>}
+            <span className="column-count" role="status">{t("Fields")} {fields.length}/{columns.length}</span>
+          </div>
+        </div>
+        <button className="icon-button" type="button" aria-label={t("Close")} title={t("Close")}
+          onClick={() => dialog.current?.close()}><X size={17} /></button>
+      </header>
+      <div className="column-tools">
+        <div className="object-search-form">
+          <label>
+            <Search size={15} aria-hidden="true" />
+            <input type="search" aria-label={t("Search fields or values")} placeholder={t("Search fields or values")}
+              value={query} onChange={event => setQuery(event.target.value)} />
+          </label>
+        </div>
+        <label className="checkbox"><input type="checkbox" checked={hideNull}
+          onChange={event => setHideNull(event.target.checked)} />{t("Hide NULLs")}</label>
+      </div>
+      <div className="column-options" data-long={columns.length >= 10} key={index}>
+        <div className="column-options-head" aria-hidden="true"><span>{t("Name")}</span><span>{t("Value")}</span></div>
+        {!fields.length && <p className="object-empty">{t("No matching fields.")}</p>}
+        <dl>
+          {fields.map(({ key, name, sourceIndex }) => {
+            const value = row[sourceIndex];
+            return <div className="record-field" key={key}>
+              <dt>{name}</dt>
+              <dd>{value == null || value === ""
+                ? <span className="record-empty">{value == null ? nullLabel : t("Empty string")}</span>
+                : <code>{value}</code>}
+                <button className="icon-button" type="button" title={feedback?.key === key ? t("Copied") : t("Copy value")}
+                  aria-label={t("Copy value") + " · " + name} onClick={() => void copyField(key, name, value ?? "NULL")}>
+                  {feedback?.key === key ? <Check size={16} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                </button>
+              </dd>
+            </div>;
+          })}
+        </dl>
+      </div>
+      <footer className="dialog-actions">
+        <div className="record-navigation">
+          <button className="icon-button" type="button" disabled={position <= 0} title={t("Previous record")}
+            aria-label={t("Previous record")} onClick={() => move(-1)}><ChevronLeft size={16} /></button>
+          {position + 1} / {indices.length}
+          <button className="icon-button" type="button" disabled={position < 0 || position >= indices.length - 1}
+            title={t("Next record")} aria-label={t("Next record")} onClick={() => move(1)}><ChevronRight size={16} /></button>
+        </div>
+        <span role="status" title={feedback?.message}>{feedback?.message}</span>
+        <button className="button button-primary" type="button" onClick={() => dialog.current?.close()}>{t("Close")}</button>
+      </footer>
+    </dialog>
+  );
+}
 type DropTarget = { key: string; side: "before" | "after" };
 
 const indexWidth = 45;
@@ -322,8 +426,12 @@ export function ResultGrid({
   const closeMenu = useCallback(() => setMenu(undefined), []);
   const [record, setRecord] = useState<number>();
   const settings = useRef<HTMLDialogElement>(null);
-  const vertical = useRef<HTMLDialogElement>(null);
+  const settingsTitle = useId();
+  const [columnFilter, setColumnFilter] = useState("");
   const grid = useMemo(() => all.filter((c) => !hidden.includes(c.key)), [all, hidden]);
+  const frozen = new Set(grid.slice(0, freeze).map(column => column.key));
+  const filterTerm = columnFilter.trim().toLowerCase();
+  const filteredColumns = filterTerm ? all.filter(column => column.name.toLowerCase().includes(filterTerm)) : all;
   const indices = useMemo(
     () =>
       rows.flatMap((row, i) =>
@@ -517,81 +625,93 @@ export function ResultGrid({
         { label: t("Copy selection"), hint: "Ctrl+C", run: copy },
         null,
         { label: t("View full value"), icon: Maximize2, run: () => openCell(menu.cell) },
-        { label: t("View record"), icon: Rows3, run: () => {
-          setRecord(menu.cell.row);
-          vertical.current?.showModal();
-        } },
+        { label: t("View record"), icon: Rows3, run: () => setRecord(menu.cell.row) },
         ...onFilterValue ? [{ label: t("Filter by this value"), icon: Filter,
           run: () => onFilterValue(menu.cell.column, menu.cell.value) }] : [],
       ]} />}
       {toolbarHost ? createPortal(tools, toolbarHost) : toolbarHost === undefined && tools}
       {feedbackHost && createPortal(feedback, feedbackHost)}
-      <dialog className="cell-dialog grid-settings" ref={settings}>
-        <form method="dialog" className="cell-dialog-header">
-          <h2>{t("Columns")}</h2>
-          <button>{t("Close")}</button>
-        </form>
-        <label>
-          {t("Freeze first columns")}{" "}
-          <input
-            type="number"
-            min={0}
-            max={grid.length}
-            value={Math.min(freeze, grid.length)}
-            onChange={(e) => setFreeze(Math.max(0, Math.min(grid.length, +e.target.value)))}
-          />
-        </label>
-        {all.map((c) => (
-          <div key={c.key}>
-            <label>
-              <input
-                type="checkbox"
-                checked={!hidden.includes(c.key)}
-                disabled={grid.length === 1 && !hidden.includes(c.key)}
-                onChange={(e) => {
-                  setSelection(undefined);
-                  setHidden(e.target.checked ? hidden.filter((k) => k !== c.key) : [...hidden, c.key]);
-                }}
-              />
-              {c.name}
-            </label>
-            <select
-              aria-label={t("Format {0}", c.name)}
-              value={formats[c.key] ?? "default"}
-              onChange={(e) => {
-                const next = { ...formats };
-                if (e.target.value === "default") delete next[c.key];
-                else next[c.key] = e.target.value;
-                setFormats(next);
-              }}
-            >
-              <option value="default">{t("Default")} · {display === "date" ? t("Date") : display === "number" ? t("Number") : t("Original")}</option>
-              <option value="">{t("Original")}</option>
-              <option value="date">{t("Date")}</option>
-              <option value="number">{t("Number")}</option>
-              <option>BRL</option>
-              <option>USD</option>
-              <option>EUR</option>
-            </select>
+      <dialog className="cell-dialog column-settings" ref={settings} aria-labelledby={settingsTitle}
+        onClose={() => setColumnFilter("")}>
+        <header className="object-header">
+          <Columns3 size={21} className="object-symbol" aria-hidden="true" />
+          <div className="object-identity">
+            <h2 id={settingsTitle}>{t("Columns")}</h2>
+            <div>
+              {relation && <span title={`${relation.schema}.${relation.name}`}>{relation.schema}.{relation.name}</span>}
+              <span className="column-count" role="status">{t("{0} of {1} visible", grid.length, all.length)}</span>
+            </div>
           </div>
-        ))}
-      </dialog>
-      <dialog className="cell-dialog grid-settings" ref={vertical}>
-        <form method="dialog" className="cell-dialog-header">
-          <h2>
-            {t("View record")} #{rowOffset + (record ?? 0) + 1}
-          </h2>
-          <button>{t("Close")}</button>
-        </form>
-        {record !== undefined &&
-          rows[record] &&
-          all.map((c) => (
-            <div key={c.key}>
-              <strong>{c.name}</strong>
-              <code>{rows[record][c.sourceIndex] === "" ? '""' : (rows[record][c.sourceIndex] ?? nullLabel)}</code>
+          <button className="icon-button" type="button" aria-label={t("Close")} title={t("Close")}
+            onClick={() => settings.current?.close()}><X size={17} /></button>
+        </header>
+        <div className="column-tools">
+          <div className="object-search-form">
+            <label>
+              <Search size={15} aria-hidden="true" />
+              <input type="search" placeholder={t("Filter columns")} aria-label={t("Filter columns")}
+                value={columnFilter} onChange={event => setColumnFilter(event.target.value)} />
+            </label>
+          </div>
+          <label className="column-freeze">
+            <Pin size={14} aria-hidden="true" />{t("Freeze first columns")}
+            <input type="number" min={0} max={grid.length} value={Math.min(freeze, grid.length)}
+              onChange={event => setFreeze(Math.min(grid.length, Math.max(0, Math.floor(+event.target.value))))} />
+          </label>
+        </div>
+        <div className="column-options" data-long={all.length >= 10}>
+          <div className="column-options-head" aria-hidden="true">
+            <span>{t("Name")}</span><span>{t("Display format")}</span>
+          </div>
+          {!filteredColumns.length && <p className="object-empty">{t("No matching columns.")}</p>}
+          {filteredColumns.map(c => (
+            <div className="column-option" key={c.key} data-hidden={hidden.includes(c.key)}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={!hidden.includes(c.key)}
+                  disabled={grid.length === 1 && !hidden.includes(c.key)}
+                  onChange={(e) => {
+                    clearSelection();
+                    setHidden(e.target.checked ? hidden.filter((k) => k !== c.key) : [...hidden, c.key]);
+                  }}
+                />
+                <span>{c.name}</span>
+                {frozen.has(c.key) && <Pin size={13} aria-label={t("Frozen column")} />}
+              </label>
+              <select
+                aria-label={t("Format {0}", c.name)}
+                value={formats[c.key] ?? "default"}
+                onChange={(e) => {
+                  const next = { ...formats };
+                  if (e.target.value === "default") delete next[c.key];
+                  else next[c.key] = e.target.value;
+                  setFormats(next);
+                }}
+              >
+                <option value="default">{t("Default")} · {display === "date" ? t("Date") : display === "number" ? t("Number") : t("Original")}</option>
+                <option value="">{t("Original")}</option>
+                <option value="date">{t("Date")}</option>
+                <option value="number">{t("Number")}</option>
+                <option>BRL</option>
+                <option>USD</option>
+                <option>EUR</option>
+              </select>
             </div>
           ))}
+        </div>
+        <footer className="dialog-actions">
+          <button className="button button-secondary" type="button" disabled={grid.length === all.length}
+            onClick={() => { clearSelection(); setHidden([]); }}>
+            <Eye size={15} aria-hidden="true" />{t("Show all columns")}
+          </button>
+          <button className="button button-primary" type="button" onClick={() => settings.current?.close()}>
+            <Check size={15} aria-hidden="true" />{t("Done")}
+          </button>
+        </footer>
       </dialog>
+      {record !== undefined && rows[record] && <RecordViewer columns={all} row={rows[record]} index={record}
+        indices={indices} offset={rowOffset} relation={relation} onRecord={setRecord} />}
       <div className="grid-scroll" onKeyDown={escapeSelection} tabIndex={0} aria-label={t("Results grid")}>
         <table ref={table} style={{ width: widths.reduce((total, width) => total + width, rowNumberWidth) }}>
           <colgroup>
@@ -669,10 +789,7 @@ export function ResultGrid({
             copy={() => void copy()}
             formats={formats}
             sticky={sticky}
-            record={(i) => {
-              setRecord(i);
-              vertical.current?.showModal();
-            }}
+            record={setRecord}
             locale={language()}
             key={JSON.stringify(grid.map(({ key }) => key))}
             rows={rows}
@@ -686,26 +803,30 @@ export function ResultGrid({
         </table>
         {rows.length === 0 && !truncated && <p className="grid-empty">{t("The query returned no rows.")}</p>}
       </div>
-      <dialog className="cell-dialog" ref={dialog} aria-labelledby={dialogTitle}>
-        <div className="cell-dialog-header">
-          <div>
+      <dialog className="cell-dialog cell-inspector" ref={dialog} aria-labelledby={dialogTitle} onClose={() => setCell(undefined)}>
+        <header className="object-header">
+          <Table2 size={21} className="object-symbol" aria-hidden="true" />
+          <div className="object-identity">
             <h2 id={dialogTitle}>{t("Cell value")}</h2>
             {cell && (
-              <p>
-                {columns[cell.column]} {t("· Row")} {rowOffset + cell.row + 1}
-              </p>
+              <div>
+                {relation && <span title={`${relation.schema}.${relation.name}`}>{relation.schema}.{relation.name}</span>}
+                <strong title={columns[cell.column]}>{columns[cell.column]}</strong>
+                <small>{t("· Row")} {rowOffset + cell.row + 1}</small>
+              </div>
             )}
           </div>
-          <form method="dialog">
-            <button className="button button-secondary">{t("Close")}</button>
-          </form>
-        </div>
-        {cell &&
-          (cell.value === null || cell.value === "" ? (
+          <button type="button" className="icon-button" title={t("Close")} aria-label={t("Close")}
+            onClick={() => dialog.current?.close()}><X size={17} /></button>
+        </header>
+        {cell && <div className="cell-content">
+          <CopyButton label={t("Copy value")} text={cell.value ?? "NULL"} />
+          {cell.value === null || cell.value === "" ? (
             <p className="cell-value-state">{cell.value === null ? nullLabel : t("Empty string")}</p>
           ) : (
             <CellContent key={cell.row + "-" + cell.column} value={cell.value} />
-          ))}
+          )}
+        </div>}
         {cell && (onFilterValue || cellActions) && (
           <div className="cell-actions">
             {onFilterValue && (
@@ -717,7 +838,7 @@ export function ResultGrid({
                   onFilterValue(cell.column, cell.value);
                 }}
               >
-                {t("Filter by this value")}
+                <Filter size={14} aria-hidden="true" />{t("Filter by this value")}
               </button>
             )}
             {cellActions?.(cell, () => dialog.current?.close())}

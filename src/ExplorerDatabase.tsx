@@ -1,6 +1,6 @@
 import { t } from "./i18n";
 import { AlertCircle, ChevronRight, Database, Ellipsis, FilePlus2, RefreshCw, Unplug } from "lucide-react";
-import { useContext, useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useContext, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ExplorerContext } from "./ExplorerPanel";
 import { environmentColor, environmentLabel } from "./protection";
 import { CatalogExplorer, type ExplorerObjects } from "./CatalogExplorer";
@@ -8,11 +8,12 @@ import type { CatalogRelation, CatalogScope, RelationTarget } from "./catalog";
 import type { ConnectionTarget, ProfileColor } from "./ConnectionManager";
 
 import {Administration} from "./Admin";
-export function ExplorerDatabase({ revision, current, recent, favorites, toggleFavorite, target, profileName, profileColor, active, busy, disconnecting, visible, onActivate, onNewQuery, onOpenRelation, onShowRelation, onRefresh, onDisconnect, scope }: ExplorerObjects & {
+export function ExplorerDatabase({ revision, current, recent, favorites, toggleFavorite, target, profileName, profileColor, profileStar, active, busy, disconnecting, visible, onActivate, onNewQuery, onOpenRelation, onShowRelation, onRefresh, onDisconnect, scope }: ExplorerObjects & {
   revision: number;
   target: ConnectionTarget;
   profileName: string | null;
   profileColor?: ProfileColor;
+  profileStar?: ReactNode;
   active: boolean;
   busy: boolean;
   disconnecting: boolean;
@@ -76,6 +77,7 @@ export function ExplorerDatabase({ revision, current, recent, favorites, toggleF
             <small title={secondary}>{secondary}</small>
           </span>
         </button>
+        {profileStar}
         <button className="icon-button explorer-menu-trigger" type="button" popoverTarget={menuId}
           aria-label={t("Connection options")} title={t("Connection options")}>
           <Ellipsis size={17} aria-hidden="true" />

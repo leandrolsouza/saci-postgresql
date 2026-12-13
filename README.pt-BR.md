@@ -111,7 +111,7 @@ No histórico, combine texto, conexão, período, status e duração. A opção 
 
 Renomeie abas com duplo clique e arraste para reordenar dentro do grupo de abas fixadas ou comuns. Clique com o botão direito para acessar a paleta. O fechamento em lote preserva abas fixadas e verifica as pendências antes de fechar. A reabertura guarda até 20 abas comuns na memória, sem restaurar resultados, transações ou abas privadas.
 
-O explorador dá acesso a perfis recentes e favoritos. **Importar perfis** abre um JSON do Saci, como `connection-profiles.json`. Escolha um perfil, revise o destino e informe a senha se necessário. O Saci ignora credenciais do arquivo e cria um perfil novo ao salvar. A barra inferior mostra versão, schema e codificação da conexão na abertura, cursor, resultado e pendências. O indicador de desconexão acompanha a sessão SQL ativa.
+No explorador, use a estrela para manter um perfil entre os primeiros da lista. **Conexões salvas** mostra apenas perfis desconectados, com os favoritos primeiro e os usados recentemente em seguida. **Importar perfis** abre um JSON do Saci, como `connection-profiles.json`. Escolha um perfil, revise o destino e informe a senha se necessário. O Saci ignora credenciais do arquivo e cria um perfil novo ao salvar. A barra inferior mostra versão, schema e codificação da conexão na abertura, cursor, resultado e pendências. O indicador de desconexão acompanha a sessão SQL ativa.
 
 ## Abas, sessões e transações
 

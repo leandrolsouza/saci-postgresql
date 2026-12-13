@@ -1,5 +1,5 @@
 import { defaults, environmentColor, environmentLabel, GridContext, useProtectionDialog, type GridWork } from "./protection";
-import { BookOpen, Command as CommandIcon, Settings, ListFilter, Pin, Star } from "lucide-react";
+import { BookOpen, ChevronRight, Command as CommandIcon, Settings, ListFilter, Pin, Star } from "lucide-react";
 import { l } from "./ai/settings";
 import { Panel as AiPanel, suggestions, type AiExecution, type AiOutcome, type Conversations } from "./ai/Panel";
 import type { Turn } from "./ai/Report";
@@ -1325,11 +1325,24 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
   function closeTool() {
     setTool(undefined);
   }
-  const sortedProfiles = [...profiles.profiles].sort(
+  const explorerDatabases = [...databases].sort((a, b) =>
+    Number(!!b.profileId && favoriteProfiles.includes(b.profileId)) -
+    Number(!!a.profileId && favoriteProfiles.includes(a.profileId)));
+  const recentRank = new Map(recentProfiles.map((id, index) => [id, index]));
+  const savedProfiles = [...availableProfiles].sort(
     (a, b) =>
       Number(favoriteProfiles.includes(b.id)) - Number(favoriteProfiles.includes(a.id)) ||
-      (recentProfiles.indexOf(a.id) + 1 || Infinity) - (recentProfiles.indexOf(b.id) + 1 || Infinity),
+      (recentRank.get(a.id) ?? recentRank.size) - (recentRank.get(b.id) ?? recentRank.size),
   );
+  function profileStar({ id, name }: { id: string; name: string }) {
+    const starred = favoriteProfiles.includes(id);
+    const label = t("Favorite") + " · " + name;
+    return <button type="button" className="icon-button profile-star" title={label} aria-label={label}
+      aria-pressed={starred} onClick={() => setFavoriteProfiles(ids =>
+        ids.includes(id) ? ids.filter(item => item !== id) : [id, ...ids])}>
+      <Star size={14} fill={starred ? "currentColor" : "none"} aria-hidden="true" />
+    </button>;
+  }
 
   return (
     <PreferencesContext.Provider value={prefs}>
@@ -1395,10 +1408,11 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
               {isTauri() && <button className="button button-secondary" onClick={importSettings}>{t("Import profiles")}</button>}
             </div>}
             <div className="explorer-connections">
-              {databases.map((database) => {
+              {explorerDatabases.map((database) => {
                 const profile = database.profileId ? profilesById.get(database.profileId) : undefined;
                 const savedId = database.info.target.policy?.private ? undefined : database.profileId;
                 return <ExplorerDatabase key={database.key} target={database.info.target} profileName={profile?.name ?? database.info.profileName}
+                  profileStar={profile && profileStar(profile)}
                   revision={database.catalogRevision}
                   current={selectedKey === database.key ? activeTab.dataView : undefined}
                   recent={recentObjects[database.session.connectionId] ?? []}
@@ -1425,15 +1439,19 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                   scope={database.session} />;
               })}
             </div>
-            {sortedProfiles.length>0 && <section className="quick-profiles">
-              <h3>{t("Favorites and recent profiles")}</h3>
-              {sortedProfiles.map(profile=><div key={profile.id}>
-                <button className="icon-button" aria-pressed={favoriteProfiles.includes(profile.id)} aria-label={t("Favorite")+" · "+profile.name} onClick={()=>{
-                  setFavoriteProfiles(ids=>ids.includes(profile.id)?ids.filter(p=>p!==profile.id):[profile.id,...ids]);
-                }}><Star size={14} fill={favoriteProfiles.includes(profile.id)?"currentColor":"none"}/></button>
-                <button disabled={connecting || !!activeTab.dataView} onClick={()=>chooseConnection(profileKey(profile.id))}>{profile.name}</button>
-              </div>)}
-            </section>}
+            {savedProfiles.length > 0 && <details className="saved-connections">
+              <summary><ChevronRight size={13} aria-hidden="true" />{t("Saved connections")}<small>{savedProfiles.length}</small></summary>
+              {savedProfiles.map(profile => (
+                <div className="saved-connection" key={profile.id}>
+                  <button type="button" disabled={connecting || !!disconnecting || !!activeTab.dataView}
+                    title={profile.name + " · " + profile.target.database} onClick={() => chooseConnection(profileKey(profile.id))}>
+                    <Database size={14} aria-hidden="true" />
+                    <span data-connection-color={environmentColor(profile.target.policy) ?? profile.color ?? undefined}>{profile.name}</span>
+                  </button>
+                  {profileStar(profile)}
+                </div>
+              ))}
+            </details>}
           </ExplorerPanel>
         </aside>
         {sidebarOpen && (

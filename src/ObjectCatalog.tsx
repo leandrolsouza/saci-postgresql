@@ -1,6 +1,7 @@
 import { t, language } from "./i18n";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { ArrowUpRight, Check, Copy, Database, KeyRound, Link2, Maximize2, Minimize2, RefreshCw, Search, Table2, X } from "lucide-react";
+import { CopyButton } from "./CopyButton";
+import { ArrowUpRight, Database, KeyRound, Link2, Maximize2, Minimize2, RefreshCw, Search, Table2, X } from "lucide-react";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { PostgreSQL } from "@codemirror/lang-sql";
@@ -92,27 +93,6 @@ function ObjectSearch({ sources, onSelect }: { sources: ObjectSource[]; onSelect
 
 type Section = "columns" | "keys" | "indexes" | "constraints" | "ddl";
 type OpenDdl = (source: ObjectSource, details: RelationDetails) => void;
-
-function CopyButton({ label, text }: { label: string; text: string }) {
-  const [status, setStatus] = useState("");
-  useEffect(() => {
-    if (!status) return;
-    const timer = window.setTimeout(() => setStatus(""), 1800);
-    return () => window.clearTimeout(timer);
-  }, [status]);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setStatus(t("Copied"));
-    } catch {
-      setStatus(t("Copy failed"));
-    }
-  }
-  return <button className="icon-button object-copy" type="button" title={label} aria-label={label} onClick={copy}>
-    {status === t("Copied") ? <Check size={16} /> : <Copy size={16} />}
-    {status && <span role="status">{status}</span>}
-  </button>;
-}
 
 function DdlViewer({ sql }: { sql: string }) {
   const mount = useRef<HTMLDivElement>(null);

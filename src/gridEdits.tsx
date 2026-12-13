@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import type { ForeignKey } from "./catalog";
 import { t } from "./i18n";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { Plus } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, KeyRound, Pencil, Plus, Search, Table2, Trash2, Undo2, X } from "lucide-react";
 import { GridContext } from "./protection";
 import { useContext, useLayoutEffect, useId, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import type { CatalogScope, Column, RelationTarget } from "./catalog";
@@ -108,6 +108,125 @@ type Link = ForeignKey & {
   fromNumbers: number[];
   toNumbers: number[];
 };
+
+function CellRelationships({ links, oid, page, row, column, open }: {
+  links: Link[];
+  oid?: number;
+  page: EditablePage;
+  row: number;
+  column: number;
+  open: (target: RelationTarget) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const related = links.flatMap(link => [true, false].flatMap(out => {
+    if (oid !== (out ? link.fromOid : link.toOid)) return [];
+    const numbers = out ? link.fromNumbers : link.toNumbers;
+    if (!numbers.includes(page.columns[column]?.number)) return [];
+    const filters = numbers.flatMap((n, i) => {
+      const value = page.rows[row]?.[page.columns.findIndex(c => c.number === n)];
+      return value == null ? [] : [{ column: (out ? link.toNumbers : link.fromNumbers)[i], operator: "equals" as const, value }];
+    });
+    if (filters.length !== numbers.length) return [];
+    const name = out ? link.toTable : link.fromTable;
+    const schema = out ? link.toSchema : link.fromSchema;
+    return [{ target: { name, schema, filters }, out, link }];
+  }));
+  if (!related.length) return null;
+  const term = query.trim().toLowerCase();
+  const matches = related.filter(({ target, link }) =>
+    [target.schema + "." + target.name, link.name, ...link.fromColumns, ...link.toColumns]
+      .some(text => text.toLowerCase().includes(term)));
+  return <section className="cell-relations">
+    <header>
+      <h3>{t("Relationships")} <span>{matches.length}{term && "/" + related.length}</span></h3>
+      {related.length > 3 && <div className="object-search-form">
+        <label>
+          <Search size={15} aria-hidden="true" />
+          <input type="search" placeholder={t("Filter relationships")} aria-label={t("Filter relationships")}
+            value={query} onChange={event => setQuery(event.target.value)} />
+        </label>
+      </div>}
+    </header>
+    <div className="cell-links" data-long={related.length > 6}>
+      {!matches.length && <p className="object-empty">{t("No matching relationships.")}</p>}
+      {matches.map(({ target, out, link }) => {
+        const Icon = out ? ArrowUpRight : ArrowDownLeft;
+        const direction = out ? t("References") : t("Referenced by");
+        return <button type="button" key={JSON.stringify([link.fromOid, link.name, out])}
+          title={direction + " · " + link.name} onClick={() => open(target)}>
+          <Icon size={16} aria-label={direction} />
+          <span>
+            <strong><span>{target.schema}.</span>{target.name}</strong>
+            <small>{link.name}</small>
+          </span>
+          <code>{link.fromColumns.join(", ")} → {link.toColumns.join(", ")}</code>
+          <ChevronRight size={15} aria-hidden="true" />
+        </button>;
+      })}
+    </div>
+  </section>;
+}
+
+function InsertFields({ columns, edit, fields, onValue }: {
+  columns: Column[];
+  edit: EditMetadata;
+  fields: Map<number, string | null>;
+  onValue: (column: number, value: string | null | undefined) => void;
+}) {
+  const [filter, setFilter] = useState("");
+  const [requiredOnly, setRequiredOnly] = useState(false);
+  const term = filter.trim().toLowerCase();
+  const available = columns.filter(column => edit.insertColumns?.includes(column.number));
+  const required = new Set(edit.requiredColumns);
+  const visible = available.filter(column => (!requiredOnly || required.has(column.number)) &&
+    column.name.toLowerCase().includes(term));
+
+  return <>
+    <div className="insert-tools">
+      <div className="object-search-form">
+        <label>
+          <Search size={15} aria-hidden="true" />
+          <input type="search" placeholder={t("Filter columns")} aria-label={t("Filter columns")}
+            value={filter} onChange={event => setFilter(event.target.value)}
+            onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }} />
+        </label>
+      </div>
+      {required.size > 0 && <button type="button" aria-pressed={requiredOnly}
+        onClick={() => setRequiredOnly(!requiredOnly)}>
+        <span aria-hidden="true">*</span> {t("Required fields")} ({required.size})
+      </button>}
+      <small role="status">{t("Columns")} {visible.length}/{available.length}</small>
+    </div>
+    <div className="insert-list" data-long={available.length >= 10}>
+      <div className="insert-head" aria-hidden="true">
+        <span>{t("Name")}</span><span>{t("Type")}</span><span>{t("Value")}</span>
+      </div>
+      {!visible.length && <p className="object-empty">{available.length ? t("No matching columns.") : t("No columns.")}</p>}
+      {visible.map(column => {
+        const value = fields.get(column.number);
+        const mode = value === undefined ? "default" : value === null ? "null" : "value";
+        return <div key={column.number} className="data-insert-field" role="group" aria-label={column.name}>
+          <div className="insert-name">
+            {edit.primaryKey.includes(column.number) && <KeyRound size={13} aria-label={t("Primary key")} />}
+            <strong>{column.name}</strong>
+            {required.has(column.number) && <span title={t("Required field")} aria-label={t("Required field")}>*</span>}
+          </div>
+          <code title={column.dataType}>{column.dataType}</code>
+          <select aria-label={t("Value type for {0}", column.name)} value={mode}
+            onChange={event => onValue(column.number,
+              event.target.value === "default" ? undefined : event.target.value === "null" ? null : "")}>
+            <option value="default">{t("Default value")}</option>
+            {!column.notNull && <option value="null">NULL</option>}
+            <option value="value">{t("Enter value")}</option>
+          </select>
+          {typeof value === "string" && <textarea rows={1} aria-label={t("Value for {0}", column.name)}
+            placeholder={t("Value for {0}", column.name)} value={value}
+            onChange={event => onValue(column.number, event.target.value)} />}
+        </div>;
+      })}
+    </div>
+  </>;
+}
 
 export function useGridEdits({
   onRelated,
@@ -373,7 +492,7 @@ export function useGridEdits({
                   discard(rowKey(original, page.columns, edit));
                 }}
               >
-                {t("Undo deletion")}
+                <Undo2 size={14} aria-hidden="true" />{t("Undo deletion")}
               </button>
             );
           return (
@@ -387,7 +506,7 @@ export function useGridEdits({
                     openEdit(original, field, value);
                   }}
                 >
-                  {t("Edit value")}
+                  <Pencil size={14} aria-hidden="true" />{t("Edit value")}
                 </button>
               )}
               {edit.canDelete && (
@@ -399,7 +518,7 @@ export function useGridEdits({
                     stageDeletion(original);
                   }}
                 >
-                  {change?.kind === "update" ? t("Replace edit with deletion") : t("Mark row for deletion")}
+                  <Trash2 size={14} aria-hidden="true" />{change?.kind === "update" ? t("Replace edit with deletion") : t("Mark row for deletion")}
                 </button>
               )}
             </>
@@ -412,35 +531,8 @@ export function useGridEdits({
       ? (cell, close) => (
           <>
             {editActions?.(cell, close)}
-            {links.flatMap((link, k) =>
-              [true, false].map((out) => {
-                if (oid !== (out ? link.fromOid : link.toOid)) return null;
-                const numbers = out ? link.fromNumbers : link.toNumbers;
-                if (!numbers.includes(page.columns[cell.column].number)) return null;
-                const filters = numbers.flatMap((n, i) => {
-                  const v = page.rows[cell.row][page.columns.findIndex((c) => c.number === n)];
-                  return v == null
-                    ? []
-                    : [{ column: (out ? link.toNumbers : link.fromNumbers)[i], operator: "equals" as const, value: v }];
-                });
-                if (filters.length !== numbers.length) return null;
-                const name = out ? link.toTable : link.fromTable,
-                  schema = out ? link.toSchema : link.fromSchema;
-                return (
-                  <button
-                    className="button button-secondary"
-                    type="button"
-                    key={k + ":" + out}
-                    onClick={() => {
-                      close();
-                      onRelated({ schema, name, filters });
-                    }}
-                  >
-                    {out ? "→" : "←"} {schema}.{name} · {link.name}
-                  </button>
-                );
-              }),
-            )}
+            <CellRelationships links={links} oid={oid} page={page} row={cell.row} column={cell.column}
+              open={target => { close(); onRelated(target); }} />
           </>
         )
       : undefined;
@@ -483,53 +575,32 @@ export function useGridEdits({
 
   const dialogs = (
     <>
-      <dialog className="cell-dialog data-edit-dialog" aria-labelledby={insertTitleId} ref={insertDialog}>
+      <dialog className="cell-dialog data-edit-dialog insert-dialog" aria-labelledby={insertTitleId} ref={insertDialog}
+        onClose={() => setInsertion(undefined)}>
         <form onSubmit={stageInsertion}>
-          <h2 id={insertTitleId}>{t("Insert row")}</h2>
-          {insertion &&
-            page &&
-            edit?.insertColumns &&
-            page.columns
-              .filter(({ number }) => edit.insertColumns?.includes(number))
-              .map((column) => {
-                const value = insertion.fields.get(column.number);
-                return (
-                  <fieldset className="data-insert-field" key={column.number}>
-                    <legend>
-                      {column.name} <span className="data-edit-type">{column.dataType}</span>
-                    </legend>
-                    <select
-                      aria-label={t("Value type for {0}", column.name)}
-                      value={value === undefined ? "default" : value === null ? "null" : "value"}
-                      onChange={(event) =>
-                        setInsertValue(
-                          column.number,
-                          event.target.value === "default" ? undefined : event.target.value === "null" ? null : "",
-                        )
-                      }
-                    >
-                      <option value="default">{t("Default value")}</option>
-                      {!column.notNull && <option value="null">NULL</option>}
-                      <option value="value">{t("Enter value")}</option>
-                    </select>
-                    {typeof value === "string" && (
-                      <textarea
-                        aria-label={t("Value for {0}", column.name)}
-                        value={value}
-                        onChange={(event) => setInsertValue(column.number, event.target.value)}
-                      />
-                    )}
-                  </fieldset>
-                );
-              })}
-          <div className="dialog-actions">
+          <header className="object-header">
+            <Table2 className="object-symbol" size={21} aria-hidden="true" />
+            <div className="object-identity">
+              <h2 id={insertTitleId}>{t("Insert row")}</h2>
+              <div>
+                {relationName && <span title={relationName}>{relationName}</span>}
+                {database && <span className="result-database" title={database}>{database}</span>}
+              </div>
+            </div>
+            <button className="icon-button" type="button" title={t("Close")} aria-label={t("Close")}
+              onClick={() => insertDialog.current?.close()}><X size={17} /></button>
+          </header>
+          {insertion && page && edit?.insertColumns &&
+            <InsertFields columns={page.columns} edit={edit} fields={insertion.fields} onValue={setInsertValue} />}
+          <footer className="dialog-actions">
+            <small>{t("Review changes before saving to the database.")}</small>
             <button className="button button-secondary" type="button" onClick={() => insertDialog.current?.close()}>
               {t("Cancel")}
             </button>
-            <button className="button button-primary" type="submit">
-              {t("Stage insert")}
+            <button className="button button-primary" type="submit" disabled={!canStage}>
+              <Plus size={15} aria-hidden="true" />{t("Stage insert")}
             </button>
-          </div>
+          </footer>
         </form>
       </dialog>
 
