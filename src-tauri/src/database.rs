@@ -14,8 +14,9 @@ use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio_postgres::{
     config::SslMode,
     error::SqlState,
+    tls::MakeTlsConnect,
     types::{Kind, Type},
-    CancelToken, Client, Config, SimpleQueryMessage,
+    CancelToken, Client, Config, SimpleQueryMessage, Socket,
 };
 use uuid::Uuid;
 
@@ -621,23 +622,49 @@ pub async fn has_open_transactions(
     catalog.has_open_transactions(&pids).await
 }
 
-fn tls_connector() -> Result<MakeTlsConnector, String> {
-    native_tls::TlsConnector::new()
-        .map(MakeTlsConnector::new)
-        .map_err(|error| error.to_string())
+struct PostgresTlsConnector;
+
+impl MakeTlsConnect<Socket> for PostgresTlsConnector {
+    type Stream = <MakeTlsConnector as MakeTlsConnect<Socket>>::Stream;
+    type TlsConnect = <MakeTlsConnector as MakeTlsConnect<Socket>>::TlsConnect;
+    type Error = native_tls::Error;
+
+    fn make_tls_connect(&mut self, domain: &str) -> Result<Self::TlsConnect, Self::Error> {
+        let mut builder = native_tls::TlsConnector::builder();
+        if is_amazon_rds_domain(domain) {
+            // Root CAs from the AWS commercial-region bundle:
+            // https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+            for root in
+                native_tls::Certificate::stack_from_pem(include_bytes!("amazon-rds-roots.pem"))?
+            {
+                builder.add_root_certificate(root);
+            }
+        }
+        let mut connector = MakeTlsConnector::new(builder.build()?);
+        MakeTlsConnect::<Socket>::make_tls_connect(&mut connector, domain)
+    }
+}
+
+fn is_amazon_rds_domain(domain: &str) -> bool {
+    domain
+        .trim_end_matches('.')
+        .to_ascii_lowercase()
+        .ends_with(".rds.amazonaws.com")
 }
 
 pub(crate) async fn open_client(config: &Config) -> Result<Client, String> {
-    let (client, connection) =
-        tokio::time::timeout(Duration::from_secs(10), config.connect(tls_connector()?))
-            .await
-            .map_err(|_| {
-                tr(
-                    "The server did not respond within 10 seconds.",
-                    "O servidor não respondeu em 10 segundos.",
-                )
-            })?
-            .map_err(postgres_error)?;
+    let (client, connection) = tokio::time::timeout(
+        Duration::from_secs(10),
+        config.connect(PostgresTlsConnector),
+    )
+    .await
+    .map_err(|_| {
+        tr(
+            "The server did not respond within 10 seconds.",
+            "O servidor não respondeu em 10 segundos.",
+        )
+    })?
+    .map_err(postgres_error)?;
 
     tauri::async_runtime::spawn(async move {
         if let Err(error) = connection.await {
@@ -980,6 +1007,20 @@ pub(crate) fn qa_config() -> Config {
 #[cfg(test)]
 mod integration {
     use super::*;
+
+    #[test]
+    fn amazon_rds_tls_connector_loads_roots_only_for_aws_endpoints() {
+        let domain = "database.id.us-east-1.RDS.AMAZONAWS.COM";
+        assert!(is_amazon_rds_domain(domain));
+        assert!(!is_amazon_rds_domain("rds.amazonaws.com.example.org"));
+        assert!(!is_amazon_rds_domain("not-rds.amazonaws.com"));
+
+        let roots = native_tls::Certificate::stack_from_pem(include_bytes!("amazon-rds-roots.pem"))
+            .unwrap();
+        assert!(!roots.is_empty());
+        PostgresTlsConnector.make_tls_connect(domain).unwrap();
+    }
+
     #[tokio::test]
     #[ignore = "requires disposable saci_qa"]
     async fn diagnostic_position_matches_selected_sql_and_plan() {
@@ -1300,18 +1341,20 @@ pub async fn cancel_query(
 }
 
 pub(crate) async fn send_cancel(token: &CancelToken) -> Result<bool, String> {
-    let tls = tls_connector()?;
-    tokio::time::timeout(Duration::from_secs(5), token.cancel_query(tls))
-        .await
-        .map_err(|_| {
-            tr(
-                "The cancellation request was not sent within 5 seconds.",
-                "O pedido de cancelamento não foi enviado em 5 segundos.",
-            )
-            .to_owned()
-        })?
-        .map(|()| true)
-        .map_err(postgres_error)
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        token.cancel_query(PostgresTlsConnector),
+    )
+    .await
+    .map_err(|_| {
+        tr(
+            "The cancellation request was not sent within 5 seconds.",
+            "O pedido de cancelamento não foi enviado em 5 segundos.",
+        )
+        .to_owned()
+    })?
+    .map(|()| true)
+    .map_err(postgres_error)
 }
 
 #[derive(Deserialize)]

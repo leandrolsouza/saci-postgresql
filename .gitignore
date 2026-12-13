@@ -12,3 +12,4 @@ src-tauri/gen/
 *.dpapi
 *.pfx
 *.pem
+!/src-tauri/src/amazon-rds-roots.pem

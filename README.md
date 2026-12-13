@@ -40,7 +40,7 @@ npm ci
 npm run tauri dev
 ```
 
-1. Open **Manage connections** in the top bar and choose **New connection**. Enter the host, port, database, username, and password, then select **Connect**. TLS uses the system trust store and verifies the server name. For a local instance configured without TLS, clear **Require TLS**.
+1. Open **Manage connections** in the top bar and choose **New connection**. Enter the host, port, database, username, and password, then select **Connect**. TLS uses the system trust store and verifies the server name. For Amazon RDS endpoints under `rds.amazonaws.com`, keep **Require TLS** selected to also use the bundled AWS root certificates. For a local instance configured without TLS, clear **Require TLS**.
 2. Edit the sample SQL and click **Run** or press **Ctrl+Enter** (**⌘+Enter** on macOS). Saci runs the selection or the statement under the cursor. To run the entire editor, open the arrow beside **Run** and choose **Run script**, or press **Ctrl+Shift+Enter** (**⌘+Shift+Enter** on macOS).
 3. Read the output in **Results**. For multiple outputs, switch between **Result 1**, **Result 2**, and subsequent tabs. **More** lists tabs that do not fit. With a result tab focused, use the left and right arrow keys to switch outputs.
 
