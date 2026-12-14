@@ -19,7 +19,7 @@ export function ExplorerDatabase({ compareSchema, revision, current, recent, fav
   disconnecting: boolean;
   visible: boolean;
   onActivate: () => void;
-  onNewQuery?: () => void;
+  onNewQuery?: (sql?: string) => void;
   onOpenRelation?: (target: RelationTarget) => void;
   onShowRelation?: (relation: CatalogRelation) => void;
   onRefresh: () => void;
@@ -106,7 +106,7 @@ export function ExplorerDatabase({ compareSchema, revision, current, recent, fav
             return rest.length === items.length ? [...items, item] : rest;
           })}
           onOpenRelation={onOpenRelation} onShowRelation={onShowRelation} />}
-        {expanded && <Administration scope={scope} label={endpoint+"/"+target.database} database={target.database} onOpen={onOpenRelation}/>}
+        {expanded && <Administration scope={scope} label={endpoint+"/"+target.database} database={target.database} onOpen={onOpenRelation} onQuery={onNewQuery}/>}
       </div>
     </div>
   );

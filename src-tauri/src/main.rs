@@ -7,6 +7,7 @@ mod csv_export;
 mod database;
 mod i18n;
 mod object_details;
+mod performance;
 mod policy;
 mod profiles;
 mod query_history;
@@ -83,6 +84,7 @@ fn main() {
             catalog::function_help,
             admin::admin_report,
             admin::admin_signal,
+            performance::performance_history,
             database::connection_lost,
             database::inspect_sql,
             database::session_status,

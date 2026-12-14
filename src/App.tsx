@@ -37,7 +37,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import { applyTheme, readMode, readTheme, saveTheme, type ThemeMode, type Theme } from "./theme";
 import { useWorkspaceStorage, type ExpandedPane, type SavedWorkspace } from "./workspaceStorage";
 
-type Output = { aiSource?:string; result?: QueryResult; error: string; database?: string; sessionId?: number; scope?: CatalogScope };
+type Output = { planSql?:string; aiSource?:string; result?: QueryResult; error: string; database?: string; sessionId?: number; scope?: CatalogScope };
 type RunMode = "query" | ExplainMode;
 type ConnectionInfo = { version: string; schema?: string; encoding:string; id: string; target: ConnectionTarget; profileName: string | null };
 type DatabaseConnection = {
@@ -61,6 +61,7 @@ type QueryTab = {
   aiTurn?: { id:string; session:string };
   aiPrivateThread?: number;
   samples?:PlanSample[];
+  performance?: boolean;
   limits?: {rows:number;mib:number;quick:boolean};
   progress?:QueryResult["progress"];
   id: number;
@@ -353,12 +354,12 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     });
   }
 
-  function addTab(connection = activeTab.connection) {
+  function addTab(connection = activeTab.connection, monitoredSql?: string) {
     focusActiveTab.current = true;
     setWorkspace((current) => ({
       activeId: current.nextId,
       nextId: current.nextId + 1,
-      tabs: [...current.tabs, newTab(current.nextId, connection)],
+      tabs: [...current.tabs, { ...newTab(current.nextId, connection, undefined, monitoredSql), performance: monitoredSql !== undefined }],
     }));
   }
 
@@ -680,7 +681,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         markError(viewAtRun,sql,start,response.errorPosition,response.error);
         updateTab(id,current=>current.expandedPane === "output" ? {expandedPane:undefined} : {});
       }
-      updateOutput(id, mode, { result: response, error: response.error ?? "", sessionId: session.tabId, scope: session }, finished);
+      updateOutput(id, mode, { planSql: response.plan ? sql : undefined, result: response, error: response.error ?? "", sessionId: session.tabId, scope: session }, finished);
       updateTab(id, (tab) => ({ transactions: new Map(tab.transactions).set(session.tabId, response.transaction) }));
       if (response.historyError) setHistoryError(response.historyError);
     } catch (error) {
@@ -1288,8 +1289,9 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     const plan=activeTab.plan;
     const currentEditor=editors.current.get(activeTab.id);
     const extra=index===1&&sameSource?activeTab.query.error:index===3&&currentSession&&plan?.scope?.connectionId===currentSession?JSON.stringify(plan.result?.plan):"";
-    const sql=currentEditor&&index<7?sqlRange(currentEditor,"statement").sql:"";
-    setDraftAi({session:aiSession,text:[suggestions()[index],sql,extra].filter(Boolean).join("\n")});
+    const sql=index===3&&extra ? plan?.planSql : currentEditor&&index<7?sqlRange(currentEditor,"statement").sql:"";
+    const optimize=index===3&&extra ? suggestions()[2] : "";
+    setDraftAi({session:aiSession,text:[suggestions()[index],optimize,sql,extra].filter(Boolean).join("\n")});
     showAi(true);
   }
   const tabActions: MenuAction[] = [
@@ -1462,7 +1464,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                     Array.from(pendingTabs.current.values()).some((query) => query?.databaseKey === database.key)}
                   disconnecting={disconnecting === database.key}
                   onActivate={() => { if (!connecting && !disconnecting) selectDatabase(database); }}
-                  onNewQuery={!disconnecting ? () => addTab(tabConnection(database)) : undefined}
+                  onNewQuery={!disconnecting ? (sql) => addTab(tabConnection(database), sql) : undefined}
                   onOpenRelation={disconnecting !== database.key ? (relation) => openRelation(database, relation) : undefined}
                   onShowRelation={disconnecting !== database.key ? (relation: CatalogRelation) => showObject({ source: objectSource(database), relation }) : undefined}
                   onDisconnect={() => disconnectDatabase(database)}
@@ -1720,7 +1722,8 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
                   <div className="query-output" hidden={expandedPane === "editor"}>
                     {tab.id === activeTab.id && tab.view === "plan" && tab.plan && (
                       <PlanViewer samples={!privateTab(tab)&&tab.samples?.[0]?.plan===tab.plan.result?.plan?
-                        tab.samples?.filter(s=>s.connection===tab.samples?.[0].connection&&s.sql===tab.samples[0].sql):undefined} mode={tab.plan.mode} database={tab.plan.database}
+                        tab.samples?.filter(s=>s.connection===tab.samples?.[0].connection&&(tab.performance||s.sql===tab.samples[0].sql)):undefined} mode={tab.plan.mode} database={tab.plan.database}
+                        analyze={currentSession && currentSession===tab.plan.scope?.connectionId ? ()=>prepareAi(3) : undefined}
                         plan={tab.plan.result?.plan} error={tab.plan.error} cancelled={tab.plan.result?.cancelled ?? false}
                         running={tab.runningMode !== undefined && tab.runningMode !== "query"}
                         cancelling={tab.cancellation === "requested"} viewSwitch={viewSwitch} layoutAction={expandOutput} />

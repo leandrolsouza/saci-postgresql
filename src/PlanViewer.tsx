@@ -27,7 +27,7 @@ type PlanReport = {
 
 export type ExecutionPlan = PlanReport[];
 
-type Sample = { at: number; plan: ExecutionPlan };
+type Sample = { at: number; plan: ExecutionPlan; sql?: string };
 const metric = (n?: number) => (n === undefined ? "—" : formats().metric.format(n));
 export function insights(node: PlanNode, root: PlanNode) {
   const estimate = node["Plan Rows"],
@@ -124,6 +124,9 @@ function Comparison({ samples }: { samples: Sample[] }) {
       <div className="plan-compare">
         {picker(left, setLeft, t("First plan"))} → {picker(right, setRight, t("Second plan"))}
       </div>
+      {samples[left].sql !== samples[right].sql && <div className="plan-pair">
+        <pre>{samples[left].sql}</pre><pre>{samples[right].sql}</pre>
+      </div>}
       <table>
         <tbody>
           {[
@@ -336,6 +339,7 @@ import { DiagnosticCopy } from "./Productivity";
 
 export function PlanViewer({
   samples,
+  analyze,
   mode,
   database,
   plan,
@@ -347,6 +351,7 @@ export function PlanViewer({
   layoutAction,
 }: {
   samples?: Sample[];
+  analyze?: () => void;
   mode: ExplainMode;
   database?: string;
   plan?: ExecutionPlan | null;
@@ -371,6 +376,7 @@ export function PlanViewer({
           </span>
         )}
         <div className="result-tools">
+          {plan && analyze && <button className="button button-secondary" onClick={analyze}>{t("Analyze with Saci AI")}</button>}
           <span className="elapsed">{mode === "analyze" ? "EXPLAIN ANALYZE" : "EXPLAIN"}</span>
           {layoutAction}
         </div>

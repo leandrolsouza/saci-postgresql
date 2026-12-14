@@ -60,12 +60,69 @@ UNION SELECT 'out',pg_describe_object(d.refclassid,d.refobjid,d.refobjsubid)
 FROM pg_rewrite r JOIN pg_depend d ON d.classid='pg_rewrite'::regclass AND d.objid=r.oid
 WHERE r.ev_class=$1 AND d.refclassid='pg_class'::regclass AND d.refobjid<>$1 ORDER BY 1,2"#;
 
+async fn statements(c: &CatalogConnection) -> Result<Vec<Value>, String> {
+    // Resolve the installed view independently of search_path and server version.
+    let metadata = catalog_query(
+        c,
+        r#"
+        /* saci-performance */ SELECT pg_catalog.quote_ident(n.nspname),
+               bool_or(a.attname='total_exec_time'), bool_or(a.attname='toplevel'),
+               bool_or(a.attname='stats_since')
+        FROM pg_catalog.pg_extension e
+        JOIN pg_catalog.pg_namespace n ON n.oid=e.extnamespace
+        JOIN pg_catalog.pg_class v ON v.relnamespace=n.oid AND v.relname=e.extname
+        JOIN pg_catalog.pg_attribute a ON a.attrelid=v.oid
+        WHERE e.extname='pg_stat_statements' GROUP BY n.nspname"#,
+        &[],
+    )
+    .await?;
+    let Some(meta) = metadata.first() else {
+        return Err(tr(
+            "pg_stat_statements is not installed in this database. Ask the administrator to enable it.",
+            "pg_stat_statements não está instalado neste banco. Solicite a ativação ao administrador.",
+        ).into());
+    };
+    let schema: String = meta.get(0);
+    let total = if meta.get(1) {
+        "total_exec_time"
+    } else {
+        "total_time"
+    };
+    let level = if meta.get(2) { "toplevel" } else { "true" };
+    let since = if meta.get(3) {
+        "stats_since::text"
+    } else {
+        "NULL::text"
+    };
+    let query = if c.policy.private {
+        "NULL::text"
+    } else {
+        "s.query"
+    };
+    let sql = format!(
+        r#"
+        /* saci-performance */ SELECT row_to_json(r) FROM (
+          SELECT s.userid::bigint AS userid, s.queryid::text AS id, {level} AS top, {since} AS since,
+                 left({query},4096) AS sql, coalesce(length({query})>4096,false) AS truncated,
+                 calls, {total} AS total, shared_blks_read AS reads
+          FROM {schema}.pg_stat_statements s
+          WHERE dbid=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database())
+            AND queryid IS NOT NULL AND calls>0
+            AND (s.query IS NULL OR ltrim(s.query) NOT LIKE '/* saci-performance */%')
+          ORDER BY {total} DESC LIMIT 10001
+        ) r"#
+    );
+    let rows = catalog_query(c, &sql, &[]).await?;
+    Ok(rows.into_iter().map(|row| row.get(0)).collect())
+}
+
 async fn report(
     c: &CatalogConnection,
     section: &str,
     oid: Option<u32>,
 ) -> Result<Vec<Value>, String> {
     let sql = match section {
+        "statements" => return statements(c).await,
         "activity" => format!("{} ORDER BY age DESC NULLS LAST,pid", ACTIVITY),
         "health" => HEALTH.into(),
         "tables" => TABLES.into(),
@@ -154,6 +211,47 @@ pub async fn admin_signal(
 mod tests {
     use super::*;
     use crate::database::{open_client, qa_config};
+
+    #[tokio::test]
+    #[ignore = "requires disposable saci_qa without pg_stat_statements"]
+    async fn missing_statements_extension() {
+        let c = CatalogConnection::new(qa_config(), &Default::default());
+        let error = report(&c, "statements", None).await.unwrap_err();
+        assert!(error.contains("pg_stat_statements"));
+        assert_eq!(report(&c, "health", None).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable saci_qa with pg_stat_statements"]
+    async fn statement_metrics() {
+        let config = qa_config();
+        let c = CatalogConnection::new(config.clone(), &Default::default());
+        let client = open_client(&config).await.unwrap();
+        client
+            .batch_execute("SELECT 42 AS saci_performance_probe")
+            .await
+            .unwrap();
+        let rows = report(&c, "statements", None).await.unwrap();
+        let row = rows
+            .iter()
+            .find(|r| {
+                r["sql"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("saci_performance_probe"))
+            })
+            .unwrap();
+        assert!(row["id"].is_string() && row["calls"].as_u64().unwrap() > 0);
+        assert!(row["userid"].is_u64());
+        assert!(row["total"].is_number() && row["reads"].is_number());
+        let mut policy = c.policy.clone();
+        policy.private = true;
+        let private = CatalogConnection::new(config, &policy);
+        assert!(statements(&private)
+            .await
+            .unwrap()
+            .iter()
+            .all(|r| r["sql"].is_null()));
+    }
 
     #[tokio::test]
     #[ignore = "requires disposable saci_qa"]

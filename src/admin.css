@@ -32,7 +32,7 @@
   background: var(--selected);
   color: var(--accent);
 }
-.admin-dialog {
+.cell-dialog.admin-dialog {
   width: min(1150px, 94vw);
   height: min(760px, 90vh);
 }
@@ -212,3 +212,13 @@
   margin: 16px auto;
   max-width: 680px;
 }
+
+.statement-list td:first-child { width: 42%; overflow-wrap: anywhere; }
+.statement-list td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.statement-list th:not(:first-child) { text-align: right; }
+.statement-list small { display: block; }
+.statement-list td pre { margin: 4px 0; max-height: 5em; }
+.statement-list td button { white-space: nowrap; }
+.performance-history { font-size: 13px; }
+.performance-history label { display: grid; gap: 4px; color: var(--muted); }
+.performance-history select { font-variant-numeric: tabular-nums; }

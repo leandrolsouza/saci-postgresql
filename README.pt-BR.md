@@ -172,6 +172,20 @@ Na aba de dados de uma tabela editável, use **Importar** para colar do Excel ou
 
 ## Administração
 
+### Saci Performance
+
+Abra **Administração → Saci Performance** em um banco com [pg_stat_statements](https://www.postgresql.org/docs/current/pgstatstatements.html) habilitado. Clique nos cabeçalhos para ordenar por execuções, tempo médio, tempo total ou blocos compartilhados lidos. O monitor lê até 10.000 entradas por tempo acumulado, separadas por usuário, ID e nível de aninhamento. Perfis privados ocultam o SQL. Consultas com mais de 4.096 caracteres aparecem apenas como prévia.
+
+Para comparar duas cargas, clique em **Iniciar período A**, execute a primeira carga e clique em **Atualizar**. Escolha **Iniciar período B**, execute a segunda carga e atualize de novo. A tabela mostra os valores de B e A e a variação percentual quando calculável. Use durações semelhantes para comparar totais. O monitor ignora entradas ausentes, reinicializações detectadas e consultas sem execuções nos dois períodos. **Mostrar acumulado** encerra a comparação sem apagar capturas ou zerar contadores do PostgreSQL.
+
+O **Histórico de desempenho** salva capturas locais ao abrir o monitor, ao atualizar manualmente, ao iniciar A ou B e a cada minuto com atualização automática. A coleta para ao fechar o monitor. Depois de reabrir o Saci, reconecte-se ao mesmo banco e abra o histórico. Escolha o início e o fim de cada período e clique em **Comparar**. São necessárias pelo menos três capturas. Os períodos podem ser separados por um intervalo.
+
+As capturas guardam identificadores e contadores. O texto SQL vem do relatório atual. Se a consulta desaparecer ou a extensão ficar indisponível, as métricas salvas continuam acessíveis. O histórico é separado por servidor, porta, banco, usuário, TLS e perfil. O limite é de 120 capturas por conexão e 256 MiB no total. Vale o menor prazo de retenção entre o histórico de consultas e o perfil. Perfis privados e retenção zero desativam a coleta. **Limpar histórico** no Saci Performance remove apenas as capturas da conexão atual.
+
+**Abrir no editor SQL** cria uma aba na conexão de origem. Revise a consulta e substitua parâmetros como `$1` antes de escolher **Analisar → EXPLAIN**. **Analisar com Saci AI** prepara o SQL e o plano para revisão antes do envio. Edite a consulta na mesma aba e gere outro plano para **Comparar planos** entre versões na mesma sessão. A comparação requer histórico de consultas ativo e aba não privada.
+
+### Sessões e armazenamento
+
 No explorador, expanda **Administração** sob o banco conectado. Em **Sessões** e **Bloqueios**, acompanhe o SQL atual ou anterior, o tempo da consulta ativa ou do estado ocioso, a idade da transação e o evento de espera. A seta liga quem espera a quem bloqueia. Clique em um PID para localizar a sessão. O monitor acompanha o banco escolhido e omite a própria conexão de catálogo. A atualização começa em 5 segundos e pode ser alterada ou desligada. Cada sessão tem até 100 caminhos de 32 níveis. O PostgreSQL pode restringir a visibilidade de outras sessões.
 
 **Cancelar consulta** interrompe a instrução ativa. **Encerrar sessão** desconecta o cliente e desfaz transações abertas. Confira servidor, usuário, consulta e horário, depois digite o nome do banco, um espaço e o PID. A atualização pausa durante a confirmação. O backend confere novamente banco, PID, início da sessão, última mudança de estado e permissões. Perfis somente leitura desabilitam ações e perfis privados ocultam o SQL do monitor.

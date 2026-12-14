@@ -168,6 +168,20 @@ In an editable table tab choose **Import** to paste from Excel or load comma-sep
 
 ## Administration
 
+### Saci Performance
+
+Open **Administration → Saci Performance** on a connected database with [pg_stat_statements](https://www.postgresql.org/docs/current/pgstatstatements.html) enabled. Saci only reads the extension. Click a column to rank visible statements by execution count, mean time, total time or shared blocks read. Entries are separate by role, query ID and nesting level. The monitor loads up to 10,000 entries by cumulative time. Private profiles hide SQL. Statements longer than 4,096 characters show a preview only.
+
+Choose **Start period A** to use the latest refresh as a baseline. Refresh after a workload, then choose **Start period B**. Subsequent refreshes show B alongside A and the percentage change from A where defined. Compare similar durations for counts and totals. The monitor skips missing entries, detected resets and statements idle in both periods. **Show cumulative totals** ends the live comparison without deleting history or resetting PostgreSQL.
+
+**Performance history** saves local captures when the monitor opens, on manual refresh, when you start A or B and once per minute during automatic refresh. Click **Refresh** at the end of a workload to save its final counters. After reopening Saci, reconnect to the same database and choose **Performance history**. Pick the start and end captures for each period, then **Compare**. Periods can be nonconsecutive. No collection runs while the monitor is closed.
+
+Captures contain counters and query identifiers. SQL text comes from matching entries in the current report. Historical metrics remain available if the statement disappears or the extension becomes unavailable. History is separate by host, port, database, login, TLS and profile. Saci keeps up to 120 captures per connection and 256 MiB of capture data overall, subject to the shorter of the query history and profile retention periods. Private profiles and zero retention disable collection. **Clear history** inside Saci Performance removes only this connection's performance captures.
+
+**Open in SQL editor** creates a tab on the source connection. Review the statement and replace normalized parameters such as `$1` before choosing **Analyze → EXPLAIN**. **Analyze with Saci AI** prepares the SQL and plan for review before sending. Edit the SQL in that same tab and run another EXPLAIN to **Compare plans** across revisions in the same session. Comparison requires recorded query history and a non-private tab.
+
+### Sessions and storage
+
 Expand **Administration** under a connected database. **Sessions** and **Locks** show the current or last SQL, query or state duration, transaction age and wait event. Follow waiting PID → blocker and select a PID to find its row. The monitor excludes its own catalog connection and refreshes every five seconds by default. Adjust or disable polling as needed. Paths are limited to 100 per session and 32 levels. PostgreSQL privileges affect visibility.
 
 **Cancel query** interrupts active work. **Terminate session** disconnects the client and rolls back open work. Review the target and type the database name, a space and the PID. Polling pauses for confirmation. The backend checks the database, PID, backend start, state change and permissions again. Read-only profiles disable signals. Private profiles hide monitored SQL.

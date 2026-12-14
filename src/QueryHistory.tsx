@@ -153,7 +153,7 @@ export function QueryHistory({ onPrune,initialConnection, connectionKey, onFavor
       <label>{t("Retention in days")} <input type="number" min="0" max="365" step="1" required value={days} disabled={busy}
         onChange={(event) => setDays(event.target.value)} aria-describedby="history-retention-hint" /></label>
       <button type="submit" className="button button-secondary" disabled={busy || days === "" || Number(days) === history.retentionDays}>{t("Save retention")}</button>
-      <small id="history-retention-hint">{t("Set to 0 to disable and clear history. The local file stores the SQL you run.")}</small>
+      <small id="history-retention-hint">{t("Set to 0 to disable and clear query and performance history. Query history stores SQL locally.")}</small>
     </form>}
     {selected ? <div className="history-results">
       <ul className="history-entries" aria-label={t("Recorded queries")}>

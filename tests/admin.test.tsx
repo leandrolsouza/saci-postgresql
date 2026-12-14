@@ -47,3 +47,43 @@ it("accounts for loops in elapsed time but compares row counts per loop", () => 
   expect(insights({ ...child, "Actual Loops": 0 }, root).delta).toBeUndefined();
   expect(insights(root, { "Node Type": "Sort" }).percent).toBeUndefined();
 });
+
+import { fireEvent, render, screen } from "@testing-library/react";
+import { metrics, QueryMonitor, type Statement } from "../src/QueryMonitor";
+
+const base: Statement = {
+  id: "9223372036854775806", userid: 12, sql: "select $1", top: true,
+  calls: 10, total: 100, reads: 4, since: "start", truncated: false,
+};
+it("uses interval counters for means and discards resets", () => {
+  expect(metrics({ ...base, calls: 12, total: 160, reads: 5 }, base))
+    .toEqual({ calls: 2, total: 60, reads: 1, mean: 30 });
+  expect(metrics(base, base)?.mean).toBeNull();
+  expect(metrics({ ...base, since: "reset" }, base)).toBeUndefined();
+  expect(metrics({ ...base, reads: 1 }, base)).toBeUndefined();
+});
+it("ranks queries, opens the selected SQL and compares two periods by user and query ID", () => {
+  let opened = "";
+  function monitor(time: number, calls: number, total: number) {
+    return <QueryMonitor search="" onOpen={sql => { opened = sql; }}
+      snapshot={{ at: new Date(time), statements: [
+        { ...base, calls, total },
+        { ...base, userid: 20, sql: "select other", reads: 100, total: 1 },
+      ] }} />;
+  }
+  const view = render(monitor(0, 10, 100));
+  const openFirst = () => fireEvent.click(screen.getAllByText("Open in SQL editor")[0]);
+  openFirst();
+  expect(opened).toBe("select $1");
+  fireEvent.click(screen.getByText("Shared blocks read"));
+  openFirst();
+  expect(opened).toBe("select other");
+  fireEvent.click(screen.getByText("Start period A"));
+  view.rerender(monitor(1000, 12, 160));
+  fireEvent.click(screen.getByText("Start period B"));
+  view.rerender(monitor(2000, 13, 205));
+  expect(screen.getByText("A · 30 ms")).toBeTruthy();
+  expect(screen.getAllByText("B · 45 ms")).toHaveLength(2);
+  expect(screen.getByText("+50%")).toBeTruthy();
+  view.unmount();
+});

@@ -4,6 +4,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { CatalogScope, RelationTarget } from "./catalog";
 import { t, formats } from "./i18n";
 import "./admin.css";
+import { QueryMonitor, type Statement } from "./QueryMonitor";
 
 export function report<T>(scope: CatalogScope, section: string, oid?: number) {
   return isTauri() ? invoke<T[]>("admin_report", { scope, section, oid }) : Promise.resolve([]);
@@ -34,7 +35,7 @@ type Storage = RelationTarget & {
   scans: number;
   reads: number;
 };
-type Section = "activity" | "locks" | "health" | "tables" | "indexes";
+type Section = "activity" | "locks" | "health" | "tables" | "indexes" | "statements";
 export function chains(row: SessionRow, rows: SessionRow[]): number[][] {
   const byPid = new Map(rows.map((item) => [item.pid, item]));
   const result: number[][] = [];
@@ -66,17 +67,19 @@ export function Administration({
   database,
   label,
   onOpen,
+  onQuery,
 }: {
   scope: CatalogScope;
   database: string;
   label: string;
   onOpen?: (r: RelationTarget) => void;
+  onQuery?: (sql: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [section, setSection] = useState<Section>();
   const [interval, setIntervalSeconds] = useState(5);
   const [refresh, setRefresh] = useState(0);
-  const [snapshot, setSnapshot] = useState<{ sessions: SessionRow[]; health?: Health; storage: Storage[]; at: Date }>();
+  const [snapshot, setSnapshot] = useState<{ sessions: SessionRow[]; health?: Health; storage: Storage[]; statements: Statement[]; at: Date; refresh: number; connectionId: string }>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [search, setSearch] = useState("");
@@ -90,6 +93,7 @@ export function Administration({
     health: t("Database health"),
     tables: t("Table storage"),
     indexes: t("Index usage"),
+    statements: "Saci Performance",
   };
   const sessions = snapshot?.sessions ?? [],
     health = snapshot?.health;
@@ -118,13 +122,14 @@ export function Administration({
     async function load() {
       try {
         const storage = key === "tables" || key === "indexes";
-        const [rows, summary, objects] = await Promise.all([
-          storage ? [] : report<SessionRow>(scope, "activity"),
+        const [rows, summary, objects, statements] = await Promise.all([
+          storage || key === "statements" ? [] : report<SessionRow>(scope, "activity"),
           key === "health" ? report<Health>(scope, "health") : [],
           storage ? report<Storage>(scope, key) : [],
+          key === "statements" ? report<Statement>(scope, key) : [],
         ]);
         if (!stopped) {
-          setSnapshot({ sessions: rows, health: summary[0], storage: objects, at: new Date() });
+          setSnapshot({ sessions: rows, health: summary[0], storage: objects, statements, at: new Date(), refresh, connectionId: scope.connectionId });
           setError("");
         }
       } catch (e) {
@@ -273,9 +278,12 @@ export function Administration({
               <small>{snapshot?.at.toLocaleTimeString()}</small>
             </div>
             {notice && <p role="status">{notice}</p>}
-            {error ? (
+            {section === "statements" && (error || snapshot?.connectionId === scope.connectionId) ? (
+              <QueryMonitor key={scope.connectionId} scope={scope} snapshot={snapshot ?? { at: new Date(0), statements: [], refresh }} search={search} error={error}
+                onOpen={onQuery && ((sql) => { dialog.current?.close(); onQuery(sql); })} />
+            ) : error ? (
               <p role="alert">{error}</p>
-            ) : !snapshot ? (
+            ) : !snapshot || snapshot.connectionId !== scope.connectionId ? (
               <p>{t("Loading…")}</p>
             ) : (
               <>

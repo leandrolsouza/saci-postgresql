@@ -71,7 +71,7 @@ struct Entry {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueryHistory {
-    retention_days: u16,
+    pub(crate) retention_days: u16,
     entries: Vec<Entry>,
 }
 
@@ -123,14 +123,14 @@ impl QueryHistory {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
 }
 
-async fn with_history<T: Send + 'static>(
+pub(crate) async fn with_history<T: Send + 'static>(
     app: &AppHandle,
     operation: impl FnOnce(QueryHistory, &Path) -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -171,6 +171,7 @@ pub(crate) async fn update_policy(
             }
         }
         history.prune(now_ms());
+        crate::performance::maintain(directory, history.retention_days, Some((id, &policy)))?;
         write_json(directory, FILE, &history)
     })
     .await
@@ -219,7 +220,11 @@ pub(crate) async fn record(
 
 #[tauri::command]
 pub async fn list_query_history(app: AppHandle) -> Result<QueryHistory, String> {
-    with_history(&app, |history, _| Ok(history)).await
+    with_history(&app, |history, directory| {
+        crate::performance::maintain(directory, history.retention_days, None)?;
+        Ok(history)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -237,6 +242,7 @@ pub async fn set_query_history_retention(
     with_history(&app, move |mut history, directory| {
         history.retention_days = retention_days;
         history.prune(now_ms());
+        crate::performance::maintain(directory, retention_days, None)?;
         write_json(directory, FILE, &history)?;
         Ok(history)
     })
