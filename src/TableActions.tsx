@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { ArrowDownLeft, ArrowUpRight, Boxes, ChevronRight, Copy, Download, FileCode2, Table2, Upload, X, Undo2 } from "lucide-react";
+import { Permissions } from "./Permissions";
+import { ShieldCheck, ArrowDownLeft, ArrowUpRight, Boxes, ChevronRight, Copy, Download, FileCode2, Table2, Upload, X, Undo2 } from "lucide-react";
 import { relationTypes } from "./catalog";
 import { report } from "./Admin";
 import { StructureEditor } from "./StructureEditor";
@@ -88,6 +89,7 @@ function identifierLabel(name: string) {
 }
 
 export function TableActions({
+  onQuery,
   scope,
   relation,
   close,
@@ -95,6 +97,7 @@ export function TableActions({
   details,
   refresh,
 }: {
+  onQuery?: (sql: string) => void;
   refresh?: () => void;
   scope: CatalogScope;
   relation: CatalogRelation;
@@ -103,6 +106,7 @@ export function TableActions({
   details?: (r: CatalogRelation) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [permissions, setPermissions] = useState(false);
   const [editing, setEditing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const [node, setNode] = useState<Node>(relation),
@@ -190,6 +194,7 @@ export function TableActions({
       });
   const incoming = edges(false);
   const outgoing = edges(true);
+  if (permissions) return <Permissions scope={scope} target={node} close={close} onQuery={onQuery} />;
   if (editing) return <StructureEditor scope={scope} oid={node.oid} close={close} refresh={refresh} />;
   return (
     <dialog
@@ -248,6 +253,16 @@ export function TableActions({
           }}
         >
           <Upload size={15} />{t("Import")}
+        </button>
+        <button className="button button-secondary" disabled={saving || !isTauri() || !open || !info || !["r", "p"].includes(info.kind)}
+          onClick={() => {
+            close();
+            open?.({schema: node.schema, name: node.name, bulkColumns: info?.columns});
+          }}>
+          <Upload size={15} />{t("Bulk import (COPY)")}
+        </button>
+        <button className="button button-secondary" disabled={saving} onClick={() => setPermissions(true)}>
+          <ShieldCheck size={15} />{t("Permissions")}
         </button>
         <div className="table-export">
           <select

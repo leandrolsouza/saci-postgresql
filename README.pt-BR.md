@@ -81,6 +81,14 @@ Para reutilizar uma conexão, preencha o formulário em **Nova conexão**, cliqu
 
 O arquivo local `connection-profiles.json` guarda os dados da conexão. O Saci guarda as senhas no Gerenciador de Credenciais do Windows, no Acesso às Chaves do macOS ou em um serviço compatível com Secret Service no Linux. No Linux, o serviço precisa estar disponível na sessão de desktop. A compilação do backend usa a biblioteca de desenvolvimento do D-Bus.
 
+## Backup e restauração
+
+Instale os utilitários do PostgreSQL compatíveis com o servidor e inclua a pasta deles no `PATH` ou defina `SACI_PG_BIN` com o caminho absoluto antes de abrir o Saci. Para TLS, use ferramentas com suporte a `sslrootcert=system` e uma autoridade certificadora confiável no sistema. O Saci exige a verificação do nome do servidor.
+
+Clique com o botão direito em um banco conectado. **Backup rápido** pede o destino e cria um arquivo completo `.backup` no formato personalizado com compressão 6. Em **Backup e restauração**, escolha estrutura, dados ou ambos, filtre por schemas ou tabelas e ajuste a compressão de 0 (desativada) a 9. Os arquivos ficam sem criptografia. Acompanhe o tempo e as mensagens da ferramenta. As últimas 200 operações seguem as configurações de retenção, limpeza e privacidade do histórico SQL.
+
+Para restaurar, abra o menu do banco de destino. Escolha um arquivo confiável, selecione todos os itens ou apenas os desejados e digite o nome do banco. Inclua as dependências necessárias, como schemas, definições das tabelas, dados, sequências e índices. Para restauração completa, use um banco vazio. O Saci executa o `pg_restore` em uma transação, sem excluir objetos nem restaurar proprietários ou permissões. Conexões somente leitura bloqueiam a restauração.
+
 ## Comparação de schemas
 
 No aplicativo desktop, conecte os bancos e escolha **Comparar schemas** na barra superior, na paleta de comandos ou no menu de um schema no Explorador. Escolha a origem (estrutura desejada) e o destino (banco que receberá o script). É possível comparar dois schemas da mesma conexão. **Inverter lados** troca a direção e descarta o resultado anterior.
@@ -174,7 +182,24 @@ Selecione CSV, XLSX ou JSON para exportar o resultado original da consulta, incl
 
 Na aba de dados de uma tabela editável, use **Importar** para colar do Excel ou carregar CSV UTF-8 separado por vírgulas ou a primeira aba de um XLSX. O limite é de 8 MiB e 200 alterações por lote. Confira o cabeçalho, mapeie os campos e prepare as inserções. Revise o SQL antes de aplicar. O backend usa parâmetros e verifica se a linha original mudou.
 
+### Importação massiva com COPY
+
+Nas ações de uma tabela, escolha **Importação massiva (COPY)** e selecione um arquivo CSV, TSV ou XLSX local. Confira a prévia, ajuste o cabeçalho e associe cada campo a uma coluna ou ignore-o.
+
+- **CSV e TSV**. Confira a detecção de UTF-8 ou Windows-1252 e do delimitador (vírgula, ponto e vírgula, tabulação ou barra vertical). Um campo vazio sem aspas representa `NULL`. Entre aspas, representa texto vazio.
+- **XLSX**. O Saci lê a primeira planilha linha a linha e mantém o dicionário de textos compartilhados do arquivo em memória. Linhas em branco são ignoradas e células ausentes viram `NULL`. Fórmulas usam o resultado salvo pelo Excel. Erros em células mapeadas rejeitam a linha e aparecem no relatório com a numeração original do Excel. O progresso é estimado pelas dimensões da planilha.
+
+O Saci envia blocos por `COPY FROM STDIN` em uma nova aba SQL, sem limite de tamanho total ou de 200 registros. Cada registro admite até 32 MiB de conteúdo antes da conversão e 16.384 campos. **Criar tabela temporária** copia os tipos das colunas mapeadas, sem restrições nem dados da origem. Consulte a tabela nessa aba antes de encerrar a sessão.
+
+Ao concluir, o Saci confirma os registros válidos. Quantidade incorreta de campos, erros de dados e violações de restrições imediatas aparecem no relatório TSV com número do registro (incluindo o cabeçalho) e motivo. Salve o relatório antes de fechar a janela. Cancelar, encontrar um CSV malformado ou falhar na transação desfaz a carga inteira. Sequências do PostgreSQL podem avançar mesmo em tentativas revertidas.
+
 ## Administração
+
+### Permissões
+
+No explorador, clique com o botão direito na tabela ou pressione **Shift + F10** e escolha **Permissões**. Selecione uma role para ver a origem dos privilégios e as associações diretas. **Somente com acesso** exige `USAGE` no schema e pelo menos uma das quatro operações exibidas, inclusive em colunas específicas. A matriz considera privilégios disponíveis sem `SET ROLE`. Ela inclui roles sem login e não prevê quais linhas uma política de RLS libera.
+
+Para alterar uma concessão, associação ou login, ou criar uma role, revise a prévia e escolha **Abrir no editor SQL**. Execute na nova aba e, se houver uma transação aberta, confirme-a antes de reabrir a matriz. As alterações em roles valem para todo o cluster.
 
 ### Saci Performance
 

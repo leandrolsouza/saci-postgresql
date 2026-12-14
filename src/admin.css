@@ -222,3 +222,39 @@
 .performance-history { font-size: 13px; }
 .performance-history label { display: grid; gap: 4px; color: var(--muted); }
 .performance-history select { font-variant-numeric: tabular-nums; }
+
+.permission-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 30%);
+  min-height: 0;
+  gap: 16px;
+  flex: 1;
+}
+.permissions .admin-controls button { margin-left: auto; }
+.permissions :is(td,th):not(:first-child) { text-align: center; vertical-align: middle; }
+.permissions td small { display: block; font-size: 10px; }
+.permissions tbody tr { cursor: pointer; }
+.permissions td button { overflow-wrap: anywhere; text-align: left; }
+.permissions td svg { color: var(--muted); }
+.permissions td .permission-ok { color: var(--accent); stroke-width: 3; }
+.permission-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  overflow: auto;
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 14px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.permission-editor > * { flex-shrink: 0; }
+.permission-editor dl { margin: 0; }
+.permission-editor dl div { display: grid; grid-template-columns: 75px 1fr; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.permission-editor dt { font: 12px var(--mono); }
+.permission-editor dd { margin: 0; }
+.permission-editor label select { display: block; width: 100%; margin-top: 5px; }
+.permission-editor pre { padding: 10px; background: var(--paper); border-radius: 6px; }
+@media (max-width: 920px) {
+  .permission-layout { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+}

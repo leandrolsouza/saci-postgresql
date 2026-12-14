@@ -9,6 +9,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { relationTypes, type CatalogRelation, type CatalogScope, type RelationDetails, type Relation, type RelationTarget, type Schema } from "./catalog";
 
 export type ExplorerObjects = {
+  onQuery?: (sql: string) => void;
   compareSchema?: (name:string)=>void;
   favorites?: RelationTarget[];
   current?: RelationTarget;
@@ -215,7 +216,7 @@ export function CatalogExplorer({ scope, revision, onRefresh, onOpenRelation, on
   return (
     <div className="catalog">
       <Objects.Provider value={objects}>
-      {menu&&<TableActions key={scope.connectionId + ":" + scope.tabId} scope={scope} relation={menu} refresh={onRefresh} open={onOpenRelation} details={onShowRelation} close={()=>setMenu(undefined)}/>}
+      {menu&&<TableActions onQuery={objects.onQuery} key={scope.connectionId + ":" + scope.tabId} scope={scope} relation={menu} refresh={onRefresh} open={onOpenRelation} details={onShowRelation} close={()=>setMenu(undefined)}/>}
       <MenuContext.Provider value={setMenu}>
       <ScopeContext.Provider value={scope}>
         <OpenRelationContext.Provider value={onOpenRelation}>

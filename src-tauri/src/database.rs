@@ -1,4 +1,5 @@
 use crate::i18n::tr;
+use crate::parameters::{self, Parameter};
 use std::collections::HashMap;
 use std::error::Error;
 use std::sync::Arc;
@@ -782,6 +783,8 @@ pub async fn execute_sql(
     tab_id: u32,
     connection_id: Uuid,
     sql: String,
+    parameters: Option<Vec<Parameter>>,
+    template: Option<String>,
     explain: Option<ExplainMode>,
     started: Channel<Uuid>,
     limits: Option<ReadLimits>,
@@ -884,6 +887,7 @@ pub async fn execute_sql(
     let mut outcome = match run_query(
         &editor,
         preview.as_deref().unwrap_or(&sql),
+        parameters.as_deref().unwrap_or_default(),
         explain,
         &mut cancellations,
         &limits,
@@ -975,7 +979,7 @@ pub async fn execute_sql(
         let recorded = query_history::record(
             &app,
             history_connection,
-            sql,
+            template.unwrap_or(sql),
             outcome.elapsed_ms,
             mode,
             status,
@@ -1023,14 +1027,88 @@ mod integration {
 
     #[tokio::test]
     #[ignore = "requires disposable saci_qa"]
+    async fn bound_parameters_keep_session_and_text_results() {
+        let c = open_client(&qa_config()).await.unwrap();
+        c.batch_execute("CREATE TEMP TABLE items(id bigint, label text)")
+            .await
+            .unwrap();
+        let args: Vec<Parameter> = serde_json::from_str(
+            r#"[
+            {"kind":"auto","value":"1024"}, {"kind":"text","value":"'); DROP TABLE items; --"},
+            {"kind":"number","value":"12.30"}, {"kind":"date","value":"2026-12-01"},
+            {"kind":"boolean","value":"true"}, {"kind":"text","value":null}
+        ]"#,
+        )
+        .unwrap();
+        let limits = ReadLimits::default();
+        let mut stats = ReadProgress::default();
+        let inserted = read_statements(
+            &c,
+            "INSERT INTO items VALUES ($1,$2)",
+            &args[..2],
+            &limits,
+            &mut stats,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(inserted.error.is_none(), "{:?}", inserted.error);
+        assert_eq!(inserted.statements[0].row_count, 1);
+        let sql = "SELECT id, label, $3, $4, $5, $6, $3 FROM items WHERE id=$1 AND label=$2;";
+        let result = read_statements(&c, sql, &args, &limits, &mut stats, None)
+            .await
+            .unwrap();
+        assert!(result.error.is_none(), "{:?}", result.error);
+        assert!(result.csv[0].is_some());
+        assert_eq!(
+            result.statements[0].rows[0],
+            [
+                Some("1024"),
+                Some("'); DROP TABLE items; --"),
+                Some("12.30"),
+                Some("2026-12-01"),
+                Some("true"),
+                None,
+                Some("12.30")
+            ]
+            .map(|v| v.map(str::to_owned))
+        );
+        assert!(read_plan(&c, sql, &args, ExplainMode::Explain)
+            .await
+            .unwrap()
+            .plan
+            .is_some());
+        let updated = read_statements(
+            &c,
+            "UPDATE items SET label=$2 WHERE id=$1 RETURNING id",
+            &args[..2],
+            &limits,
+            &mut stats,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated.statements[0].rows[0][0].as_deref(), Some("1024"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires disposable saci_qa"]
     async fn diagnostic_position_matches_selected_sql_and_plan() {
         let c = open_client(&qa_config()).await.unwrap();
         let sql = "SELECT '💡', missing_cycle_column";
         let (_sender, mut receiver) = mpsc::channel(1);
         for mode in [None, Some(ExplainMode::Explain), Some(ExplainMode::Analyze)] {
-            let result = run_query(&c, sql, mode, &mut receiver, &ReadLimits::default(), None)
-                .await
-                .unwrap();
+            let result = run_query(
+                &c,
+                sql,
+                &[],
+                mode,
+                &mut receiver,
+                &ReadLimits::default(),
+                None,
+            )
+            .await
+            .unwrap();
             assert!(result.error.unwrap().contains("42703"));
             assert_eq!(result.error_position, Some(13));
         }
@@ -1066,7 +1144,7 @@ mod integration {
         };
         let limits = ReadLimits::default();
         let (result, _) = tokio::join!(
-            run_query(&a, "select pg_sleep(5)", None, &mut rx, &limits, None),
+            run_query(&a, "select pg_sleep(5)", &[], None, &mut rx, &limits, None),
             cancel
         );
         assert!(result.unwrap().cancelled);
@@ -1109,6 +1187,7 @@ mod integration {
         let quick = read_statements(
             &c,
             &limits.preview(sql).unwrap().unwrap(),
+            &[],
             &limits,
             &mut stats,
             None,
@@ -1119,7 +1198,7 @@ mod integration {
         assert_eq!(stats.rows, 500);
         let mut stats = ReadProgress::default();
         let start = Instant::now();
-        let output = read_statements(&c, sql, &ReadLimits::default(), &mut stats, None)
+        let output = read_statements(&c, sql, &[], &ReadLimits::default(), &mut stats, None)
             .await
             .unwrap();
         println!("full {:?} {:?}", start.elapsed(), stats);
@@ -1405,6 +1484,7 @@ pub struct ReadProgress {
 async fn run_query(
     client: &Client,
     sql: &str,
+    parameters: &[Parameter],
     explain: Option<ExplainMode>,
     cancellations: &mut mpsc::Receiver<CancelReply>,
     limits: &ReadLimits,
@@ -1431,8 +1511,10 @@ async fn run_query(
     let output = {
         let results = async {
             match explain {
-                Some(mode) => read_plan(client, sql, mode).await,
-                None => read_statements(client, sql, limits, &mut progress, channel).await,
+                Some(mode) => read_plan(client, sql, parameters, mode).await,
+                None => {
+                    read_statements(client, sql, parameters, limits, &mut progress, channel).await
+                }
             }
         };
         pin_mut!(results);
@@ -1494,11 +1576,16 @@ fn plan_prefix(mode: &ExplainMode) -> &'static str {
 async fn read_plan(
     client: &Client,
     sql: &str,
+    parameters: &[Parameter],
     mode: ExplainMode,
 ) -> Result<ExecutionOutput, String> {
     let statement = format!("{}{sql}", plan_prefix(&mode));
     // The extended protocol rejects multiple statements before executing any of them.
-    match client.query_typed_one(&statement, &[]).await {
+    let args: Vec<_> = parameters
+        .iter()
+        .map(|p| (p as &(dyn tokio_postgres::types::ToSql + Sync), p.ty()))
+        .collect();
+    match client.query_typed_one(&statement, &args).await {
         Ok(row) => Ok(ExecutionOutput {
             plan: Some(row.try_get(0).map_err(postgres_error)?),
             ..ExecutionOutput::default()
@@ -1510,14 +1597,78 @@ async fn read_plan(
     }
 }
 
+enum QueryEvent {
+    Columns(Vec<String>),
+    Simple(tokio_postgres::SimpleQueryRow),
+    Bound(tokio_postgres::Row),
+    Complete(u64),
+}
+
+enum QueryRows {
+    Simple(std::pin::Pin<Box<tokio_postgres::SimpleQueryStream>>),
+    Bound(
+        Option<Vec<String>>,
+        std::pin::Pin<Box<tokio_postgres::RowStream>>,
+        bool,
+    ),
+}
+
+impl QueryRows {
+    async fn next(&mut self) -> Result<Option<QueryEvent>, tokio_postgres::Error> {
+        match self {
+            Self::Simple(stream) => loop {
+                return Ok(match stream.try_next().await? {
+                    Some(SimpleQueryMessage::RowDescription(cols)) => Some(QueryEvent::Columns(
+                        cols.iter().map(|c| c.name().to_owned()).collect(),
+                    )),
+                    Some(SimpleQueryMessage::Row(row)) => Some(QueryEvent::Simple(row)),
+                    Some(SimpleQueryMessage::CommandComplete(count)) => {
+                        Some(QueryEvent::Complete(count))
+                    }
+                    Some(_) => continue,
+                    None => None,
+                });
+            },
+            Self::Bound(names, stream, done) => {
+                if *done {
+                    return Ok(None);
+                }
+                if let Some(cols) = names.take() {
+                    return Ok(Some(QueryEvent::Columns(cols)));
+                }
+                Ok(Some(match stream.try_next().await? {
+                    Some(row) => QueryEvent::Bound(row),
+                    None => {
+                        *done = true;
+                        QueryEvent::Complete(stream.rows_affected().unwrap_or(0))
+                    }
+                }))
+            }
+        }
+    }
+}
+
 async fn read_statements(
     client: &Client,
     sql: &str,
+    parameters: &[Parameter],
     limits: &ReadLimits,
     progress: &mut ReadProgress,
     channel: Option<Channel<ReadProgress>>,
 ) -> Result<ExecutionOutput, String> {
-    let stream = match client.simple_query_raw(sql).await {
+    let stream = if parameters.is_empty() {
+        client
+            .simple_query_raw(sql)
+            .await
+            .map(|s| QueryRows::Simple(Box::pin(s)))
+    } else {
+        parameters::query(client, sql, parameters)
+            .await
+            .map(|(names, s)| {
+                QueryRows::Bound((!names.is_empty()).then_some(names), Box::pin(s), false)
+            })
+    };
+    let mut stream = match stream {
         Ok(stream) => stream,
         Err(error) => {
             return Ok(ExecutionOutput {
@@ -1526,7 +1677,6 @@ async fn read_statements(
             })
         }
     };
-    pin_mut!(stream);
     let mut statements = Vec::new();
     let mut csv_results = Vec::new();
     let mut csv = None;
@@ -1536,30 +1686,29 @@ async fn read_statements(
     let mut last = Instant::now();
     let mut previous_disk = 0;
     let error = loop {
-        match stream.try_next().await {
-            Ok(Some(SimpleQueryMessage::RowDescription(columns))) => {
-                result.columns = Some(
-                    columns
-                        .iter()
-                        .map(|column| column.name().to_owned())
-                        .collect(),
-                );
+        match stream.next().await {
+            Ok(Some(QueryEvent::Columns(columns))) => {
                 let mut builder = CsvBuilder::new();
                 match builder
-                    .append(columns.iter().map(|column| Some(column.name())))
+                    .append(columns.iter().map(|column| Some(column.as_str())))
                     .await
                 {
                     Ok(()) => csv = Some(builder),
                     Err(error) => result.csv_error = Some(error.to_string()),
                 }
+                result.columns = Some(columns);
             }
-            Ok(Some(SimpleQueryMessage::Row(row))) => {
+            Ok(Some(event @ (QueryEvent::Simple(_) | QueryEvent::Bound(_)))) => {
                 let show_row = !result.truncated && result.rows.len() < limits.rows;
                 if !show_row {
                     result.truncated = true;
                 }
-                let cells: Vec<_> = (0..row.len())
-                    .map(|index| row.try_get(index))
+                let cells: Vec<_> = (0..result.columns.as_ref().map_or(0, Vec::len))
+                    .map(|index| match &event {
+                        QueryEvent::Simple(row) => row.try_get(index),
+                        QueryEvent::Bound(row) => row.try_get(index),
+                        _ => unreachable!(),
+                    })
                     .collect::<Result<_, _>>()
                     .map_err(postgres_error)?;
                 if let Some(builder) = &mut csv {
@@ -1607,7 +1756,7 @@ async fn read_statements(
                         .collect(),
                 );
             }
-            Ok(Some(SimpleQueryMessage::CommandComplete(rows))) => {
+            Ok(Some(QueryEvent::Complete(rows))) => {
                 previous_disk = progress.disk;
                 result.row_count = rows;
                 let export = if let Some(builder) = csv.take() {
@@ -1624,7 +1773,6 @@ async fn read_statements(
                 csv_results.push(export);
                 statements.push(std::mem::take(&mut result));
             }
-            Ok(Some(_)) => {}
             Ok(None) => break None,
             Err(error) => break Some(error),
         }
@@ -1636,4 +1784,51 @@ async fn read_statements(
         error,
         ..ExecutionOutput::default()
     })
+}
+
+#[tauri::command]
+pub async fn bulk_import(
+    tab_id: u32,
+    connection_id: Uuid,
+    options: crate::bulk::Options,
+    started: Channel<Uuid>,
+    progress: Channel<crate::bulk::Progress>,
+    files: State<'_, crate::bulk::Files>,
+    session: State<'_, Session>,
+) -> Result<crate::bulk::Summary, String> {
+    let (cancel, rx) = mpsc::channel(1);
+    let id = Uuid::new_v4();
+    let (client, catalog, pid) = {
+        let mut tabs = session.0.lock().await;
+        let Some(TabConnection::Connected(tab)) = tabs.get_mut(&tab_id) else {
+            return Err("Desconectado.".into());
+        };
+        if tab.info.id != connection_id
+            || tab.active.is_some()
+            || tab.catalog.policy.read_only
+            || options.confirmation != tab.info.target.database
+        {
+            return Err("Confirme o banco e use uma sessão livre com permissão de escrita.".into());
+        }
+        let client = tab.client.clone().ok_or("Desconectado.")?;
+        tab.active = Some(EditorActivity::Query(ActiveQuery { id, cancel }));
+        (client, tab.catalog.clone(), tab.backend_pid)
+    };
+    let temporary = options.temporary.is_some();
+    let result = async {
+        started.send(id).map_err(|e| e.to_string())?;
+        if catalog.transaction_state(pid).await != TransactionState::Idle {
+            return Err("A importação exige uma sessão sem transação aberta.".into());
+        }
+        crate::bulk::run(&client, options, &files, &progress, rx).await
+    }
+    .await;
+    if let Some(TabConnection::Connected(tab)) = session.0.lock().await.get_mut(&tab_id) {
+        tab.active = None;
+        tab.last_used = Instant::now();
+        if temporary || result.is_err() {
+            tab.reusable = false
+        }
+    }
+    result
 }

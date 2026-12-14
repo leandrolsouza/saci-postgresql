@@ -37,9 +37,27 @@ function endOfEscapeString(sql: string, from: number) {
   return end;
 }
 
+export function* sqlTokens(sql: string) {
+  const tokens = /[ \t\r\n\f\v]+|--[^\r\n]*|\/\*|\$(?:[a-zA-Z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$|[Ee]'|['"]|[a-zA-Z_\u0080-\uFFFF][\w$\u0080-\uFFFF]*|[\s\S]/y;
+  while (tokens.lastIndex < sql.length) {
+    const { 0: token, index } = tokens.exec(sql)!;
+    if (token === "/*") tokens.lastIndex = endOfBlockComment(sql, tokens.lastIndex);
+    if (token.startsWith("$") && token.length > 1) {
+      const end = sql.indexOf(token, tokens.lastIndex);
+      tokens.lastIndex = end === -1 ? sql.length : end + token.length;
+    } else if (token === "E'" || token === "e'") {
+      tokens.lastIndex = endOfEscapeString(sql, tokens.lastIndex);
+    } else if (token === "'" || token === '"') {
+      tokens.lastIndex = endOfQuote(sql, tokens.lastIndex, token, false);
+    }
+
+    yield { token, index, end: tokens.lastIndex };
+  }
+}
+
 // Scan the document even when the editor's syntax tree is partial or the SQL is incomplete.
 export function statementAtCursor(sql: string, cursor: number): Statement | undefined {
-  const tokens = /[ \t\r\n\f\v]+|--[^\r\n]*|\/\*|\$(?:[a-zA-Z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$|[Ee]'|['"]|[a-zA-Z_\u0080-\uFFFF][\w$\u0080-\uFFFF]*|[\s\S]/y;
+
   const routine = /^CREATE (?:OR REPLACE )?(?:FUNCTION|PROCEDURE)$/;
   let previous: Statement | undefined;
   let from: number | undefined;
@@ -50,18 +68,16 @@ export function statementAtCursor(sql: string, cursor: number): Statement | unde
   let header: string[] = [];
   let isRoutine = false;
 
-  while (tokens.lastIndex < sql.length) {
-    const { 0: token, index } = tokens.exec(sql)!;
+  for (const { token, index, end } of sqlTokens(sql)) {
     if (token === "/*" || token.startsWith("--")) {
-      if (token === "/*") tokens.lastIndex = endOfBlockComment(sql, tokens.lastIndex);
-      if (from !== undefined) to = tokens.lastIndex;
+      if (from !== undefined) to = end;
       continue;
     }
     if (/^[ \t\r\n\f\v]/.test(token)) continue;
 
     if (token === ";" && parentheses === 0 && atomicBlocks === 0) {
       if (from !== undefined) {
-        const statement = { from, to: tokens.lastIndex };
+        const statement = { from, to: end };
         if (cursor < statement.to) return statement;
         previous = statement;
       }
@@ -78,15 +94,6 @@ export function statementAtCursor(sql: string, cursor: number): Statement | unde
       from = index;
     }
 
-    if (token.startsWith("$") && token.length > 1) {
-      const end = sql.indexOf(token, tokens.lastIndex);
-      tokens.lastIndex = end === -1 ? sql.length : end + token.length;
-    } else if (token === "E'" || token === "e'") {
-      tokens.lastIndex = endOfEscapeString(sql, tokens.lastIndex);
-    } else if (token === "'" || token === '"') {
-      tokens.lastIndex = endOfQuote(sql, tokens.lastIndex, token, false);
-    }
-
     const keyword = token.toUpperCase();
     if (!isRoutine && header.length < 4) {
       header.push(keyword);
@@ -100,7 +107,7 @@ export function statementAtCursor(sql: string, cursor: number): Statement | unde
       if (atomicBlocks > 0 && keyword === "END" && (previousToken === ";" || previousToken === "ATOMIC")) atomicBlocks--;
     }
     previousToken = keyword;
-    to = tokens.lastIndex;
+    to = end;
   }
 
   return from === undefined ? previous : { from, to };

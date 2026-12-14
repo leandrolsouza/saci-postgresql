@@ -29,7 +29,7 @@ pub(crate) struct HistoryConnection {
 }
 
 impl HistoryConnection {
-    fn matches(&self, other: &Self) -> bool {
+    pub(crate) fn matches(&self, other: &Self) -> bool {
         match (self.profile_id, other.profile_id) {
             (None, None) => self.target.same_connection(&other.target),
             (a, b) => a == b,
@@ -72,6 +72,8 @@ struct Entry {
 #[serde(rename_all = "camelCase")]
 pub struct QueryHistory {
     pub(crate) retention_days: u16,
+    #[serde(default)]
+    pub(crate) backups: Vec<crate::backup::Record>,
     entries: Vec<Entry>,
 }
 
@@ -79,6 +81,7 @@ impl Default for QueryHistory {
     fn default() -> Self {
         Self {
             retention_days: 30,
+            backups: Vec::new(),
             entries: Vec::new(),
         }
     }
@@ -86,6 +89,14 @@ impl Default for QueryHistory {
 
 impl QueryHistory {
     fn prune(&mut self, now: u64) {
+        self.backups.retain(|record| {
+            let policy = &record.connection.target.policy;
+            let days = self
+                .retention_days
+                .min(policy.retention_days.unwrap_or(u16::MAX));
+            !policy.private && days > 0 && record.at >= now.saturating_sub(u64::from(days) * DAY_MS)
+        });
+        self.backups.truncate(200);
         if self.retention_days == 0 {
             self.entries.clear();
             return;
@@ -114,6 +125,8 @@ impl QueryHistory {
     }
 
     fn clear(&mut self, connection: Option<&HistoryConnection>) {
+        self.backups
+            .retain(|record| connection.is_some_and(|c| !record.connection.matches(c)));
         match connection {
             Some(connection) => self
                 .entries
@@ -148,9 +161,9 @@ pub(crate) async fn with_history<T: Send + 'static>(
             .map_err(|error| error.to_string())?;
         lock.lock().map_err(|error| error.to_string())?;
         let mut history = read_json::<QueryHistory>(&directory.join(FILE))?.unwrap_or_default();
-        let previous = history.entries.len();
+        let previous = history.entries.len() + history.backups.len();
         history.prune(now_ms());
-        if history.entries.len() != previous {
+        if history.entries.len() + history.backups.len() != previous {
             write_json(&directory, FILE, &history)?;
         }
         operation(history, &directory)
@@ -165,6 +178,11 @@ pub(crate) async fn update_policy(
     policy: crate::policy::Policy,
 ) -> Result<(), String> {
     with_history(app, move |mut history, directory| {
+        for record in &mut history.backups {
+            if record.connection.profile_id == Some(id) {
+                record.connection.target.policy = policy.clone();
+            }
+        }
         for item in &mut history.entries {
             if item.connection.profile_id == Some(id) {
                 item.connection.target.policy = policy.clone();
@@ -172,6 +190,18 @@ pub(crate) async fn update_policy(
         }
         history.prune(now_ms());
         crate::performance::maintain(directory, history.retention_days, Some((id, &policy)))?;
+        write_json(directory, FILE, &history)
+    })
+    .await
+}
+
+pub(crate) async fn record_backup(
+    app: &AppHandle,
+    record: crate::backup::Record,
+) -> Result<(), String> {
+    with_history(app, move |mut history, directory| {
+        history.backups.insert(0, record);
+        history.prune(now_ms());
         write_json(directory, FILE, &history)
     })
     .await
@@ -290,11 +320,35 @@ mod tests {
     }
 
     #[test]
+    fn backup_history_respects_retention_privacy_and_legacy_files() {
+        let mut history: QueryHistory =
+            serde_json::from_str(r#"{"retentionDays":30,"entries":[]}"#).unwrap();
+        assert!(history.backups.is_empty());
+        let mut source = connection("localhost", None);
+        source.target.policy.retention_days = Some(1);
+        for at in [DAY_MS, DAY_MS * 3] {
+            history.backups.push(
+                serde_json::from_value(serde_json::json!({
+                    "at": at, "connection": source, "restore": false, "mode": "full",
+                    "file": "qa.backup", "success": true, "count": 0
+                }))
+                .unwrap(),
+            );
+        }
+        history.prune(DAY_MS * 3);
+        assert_eq!(history.backups.len(), 1);
+        history.backups[0].connection.target.policy.private = true;
+        history.prune(DAY_MS * 3);
+        assert!(history.backups.is_empty());
+    }
+
+    #[test]
     fn expires_old_entries_and_disabling_removes_recent_entries() {
         let now = DAY_MS * 10;
         let target = connection("localhost", None);
         let mut history = QueryHistory {
             retention_days: 3,
+            backups: vec![],
             entries: vec![
                 entry(target.clone(), now - 3 * DAY_MS),
                 entry(target, now - 3 * DAY_MS - 1),
@@ -315,6 +369,7 @@ mod tests {
         target.target.policy.retention_days = Some(1);
         let mut history = QueryHistory {
             retention_days: 5,
+            backups: vec![],
             entries: vec![
                 entry(target.clone(), DAY_MS),
                 entry(connection("local", None), DAY_MS),
@@ -335,6 +390,7 @@ mod tests {
         let second = Uuid::new_v4();
         let mut history = QueryHistory {
             retention_days: 30,
+            backups: vec![],
             entries: vec![
                 entry(connection("localhost", Some(first)), 0),
                 entry(connection("localhost", Some(second)), 0),

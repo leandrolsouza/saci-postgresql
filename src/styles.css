@@ -197,7 +197,7 @@ svg { flex: none; }
 .explorer-connection-label small { color: var(--muted); font-size: 11px; }
 .explorer-menu-trigger { anchor-name: var(--connection-anchor); }
 .explorer-menu-trigger:has(+ :popover-open) { background: var(--hover-strong); }
-.explorer-menu { position-anchor: var(--connection-anchor); inset: auto; top: anchor(bottom); right: anchor(right); width: 170px; margin: 5px 0 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); box-shadow: 0 5px 18px var(--shadow); }
+.explorer-menu { position-anchor: var(--connection-anchor); inset: auto; top: anchor(bottom); right: anchor(right); width: 218px; max-height: 85dvh; overflow: auto; position-try-fallbacks: flip-block; margin: 5px 0 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); box-shadow: 0 5px 18px var(--shadow); }
 .explorer-menu .profile-summary { margin: 0 0 8px; }
 .explorer-menu .button { width: 100%; min-height: 32px; padding: 4px 7px; }
 .explorer-menu .button + .button { margin-top: 4px; }
@@ -1023,3 +1023,21 @@ button.plan-expander:hover { background: var(--hover); }
 .about a:focus-visible { outline: 2px solid var(--focus); }
 .about a svg { color: var(--accent); }
 .about a svg:last-child { margin-left: auto; color: var(--muted); }
+.parameter-dialog form { display: flex; flex-direction: column; gap: 16px; max-height: calc(100dvh - 80px); }
+.parameter-list { display: grid; gap: 10px; overflow: auto; padding: 3px; }
+.parameter-row { display: grid; grid-template-columns: minmax(90px,1fr) 124px minmax(158px,1.6fr) auto; align-items: center; gap: 10px; }
+.parameter-row code { overflow-wrap: anywhere; font-size: 13px; }
+.parameter-row :is(select,.parameter-value) { min-width: 0; height: 34px; padding: 4px 8px; border: 1px solid var(--border-control); border-radius: var(--radius-control); color: var(--text); background: var(--surface); }
+.parameter-dialog label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.parameter-dialog .dialog-actions { margin-top: 0; }
+.parameter-row .parameter-value:disabled { opacity: .5; }
+
+.cell-dialog.bulk-import { width:min(850px,calc(100vw - 36px)); font-size:13px; overflow-wrap:anywhere; }
+.bulk-import[open], .bulk-import fieldset { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
+.bulk-import fieldset { border:0; padding:0; min-width:0; }
+.bulk-import .bulk-options { display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
+.bulk-import table { width:100%; text-align:left; border-collapse:collapse; }
+.bulk-import th select { margin-top:6px; max-width:235px; }
+.bulk-import progress { width:100%; }
+.bulk-import button { justify-self:start; }
+.bulk-import [role=alert] { color:var(--danger); }

@@ -7,6 +7,8 @@ import { CatalogExplorer, type ExplorerObjects } from "./CatalogExplorer";
 import type { CatalogRelation, CatalogScope, RelationTarget } from "./catalog";
 import type { ConnectionTarget, ProfileColor } from "./ConnectionManager";
 
+import { Archive, Zap } from "lucide-react";
+import { BackupDialog } from "./BackupDialog";
 import {Administration} from "./Admin";
 export function ExplorerDatabase({ compareSchema, revision, current, recent, favorites, toggleFavorite, target, profileName, profileColor, profileStar, active, busy, disconnecting, visible, onActivate, onNewQuery, onOpenRelation, onShowRelation, onRefresh, onDisconnect, scope }: ExplorerObjects & {
   revision: number;
@@ -26,6 +28,7 @@ export function ExplorerDatabase({ compareSchema, revision, current, recent, fav
   onDisconnect: () => Promise<void>;
   scope: CatalogScope;
 }) {
+  const [backup, setBackup] = useState<"quick" | "setup" | null>(null);
   const [open, setOpen] = useState(true);
   const { collapse } = useContext(ExplorerContext);
   const [temporary, setTemporary] = useState<RelationTarget[]>([]);
@@ -93,14 +96,24 @@ export function ExplorerDatabase({ compareSchema, revision, current, recent, fav
             expand();
             onRefresh();
           }}><RefreshCw size={15} aria-hidden="true" /> {t("Refresh explorer")}</button>
+          <button className="button button-secondary" type="button" disabled={disconnecting} onClick={() => {
+            menu.current?.hidePopover();
+            setBackup("quick");
+          }}><Zap size={15} aria-hidden="true" /> {t("Quick backup")}</button>
+          <button className="button button-secondary" type="button" disabled={disconnecting} onClick={() => {
+            menu.current?.hidePopover();
+            setBackup("setup");
+          }}><Archive size={15} aria-hidden="true" /> {t("Backup and restore")}</button>
           <button className="button button-secondary" type="button" disabled={busy} onClick={() => void disconnect()}>
             <Unplug size={15} aria-hidden="true" /> {disconnecting ? t("Disconnecting…") : t("Disconnect")}
           </button>
         </div>
       </div>
+      {backup && <BackupDialog key={scope.connectionId} quick={backup === "quick"} scope={scope} target={target}
+        close={() => setBackup(null)} refresh={onRefresh} />}
       {error && <div className="error" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
       <div className="explorer-database-tree" id={treeId} hidden={!expanded}>
-        {expandedAt === collapse && <CatalogExplorer compareSchema={compareSchema} scope={scope} revision={revision} current={current} recent={recent}
+        {expandedAt === collapse && <CatalogExplorer onQuery={onNewQuery} compareSchema={compareSchema} scope={scope} revision={revision} current={current} recent={recent}
           favorites={favorites ?? temporary} toggleFavorite={favorites ? toggleFavorite : item => setTemporary(items => {
             const rest = items.filter(entry => entry.schema !== item.schema || entry.name !== item.name);
             return rest.length === items.length ? [...items, item] : rest;

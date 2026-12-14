@@ -1,0 +1,19 @@
+.backup-dialog[open] { display: grid; gap: 14px; overflow: auto; overflow-wrap: anywhere; }
+.backup-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.backup-row > :is(label, input, button) { flex: 1; }
+.backup-dialog label { display: grid; gap: 5px; font-size: 13px; }
+.backup-dialog :is(input:not([type="checkbox"]), select) {
+  min-width: 0; padding: 7px 9px; border: 1px solid var(--border-control);
+  border-radius: var(--radius-control); color: var(--text); background: var(--paper); font: inherit;
+}
+.backup-dialog small, .backup-history span { color: var(--muted); }
+.backup-items, .backup-history { overflow: auto; max-height: 28dvh; border: 1px solid var(--line); border-radius: 7px; padding: 6px; }
+.backup-items .checkbox { display: flex; gap: 8px; align-items: center; padding: 5px; font-family: var(--mono); }
+.backup-items input { flex: none; }
+.backup-items label:hover { background: var(--hover); }
+.backup-history article { display: grid; gap: 2px; padding: 8px; }
+.backup-history article + article { border-top: 1px solid var(--line); }
+.backup-history [data-failed="true"] { color: var(--danger); }
+.backup-warning { color: var(--warning); background: var(--warning-bg); padding: 10px; border-radius: 7px; }
+.backup-dialog progress { width: 80%; accent-color: var(--primary); }
+.backup-dialog footer { justify-self: end; }

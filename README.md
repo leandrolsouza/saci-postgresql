@@ -81,6 +81,14 @@ Fill out **New connection**, choose **Save as profile**, and enter a name. **Tes
 
 Saci stores connection settings in `connection-profiles.json` and passwords in Windows Credential Manager, macOS Keychain, or a Secret Service provider on Linux. Linux requires the service in the desktop session and D-Bus development libraries to build the backend.
 
+## Backup and restore
+
+Install compatible PostgreSQL client tools and put their directory on `PATH` or set `SACI_PG_BIN` to its absolute path before launching Saci. For TLS, use tools supporting `sslrootcert=system` and trust the server CA on the system. Saci requests full hostname verification.
+
+Right-click a connected database. **Quick backup** asks for a destination and writes a complete custom-format `.backup` archive at compression level 6. **Backup and restore** lets you choose structure, data or both, filter by schemas or tables and set compression from 0 (off) to 9. Files are unencrypted. Progress shows elapsed time and utility messages. The last 200 operations share SQL history retention, clearing and privacy settings.
+
+To restore, open the destination database’s menu. Choose a trusted archive, select all or individual entries and type the database name. Include dependencies such as schemas, table definitions, data, sequences and indexes as needed. Use an empty database for full restores. Saci runs `pg_restore` in one transaction without dropping objects, reassigning owners or restoring grants. Read-only connections cannot restore.
+
 ## Schema comparison
 
 In the desktop app, connect your databases and choose **Compare schemas** in the top bar, command palette or a schema's Explorer menu. Select the source (desired structure) and destination (where the script will run). Both schemas can share a connection. **Swap sides** reverses the direction and clears the previous comparison.
@@ -121,6 +129,21 @@ Double-click a table or view to open its data in a tab on the original connectio
 The editor suggests schemas, tables, views, and columns as you type. Press **Ctrl+Space** to open suggestions and **Tab** or **Enter** to accept one. Suggestions include columns from referenced tables and views, even after an alias. The editor quotes names when needed. Unqualified names follow the connection's initial `search_path`.
 
 Use **Details and DDL** beside a table or view to inspect columns, keys, constraints, indexes, and structural DDL. **Find objects** searches tables, views and columns by name across open connections. In the editor, **Ctrl+K** (**⌘+K** on macOS) searches the tab's connection. **Ctrl+B** (**⌘+B**) opens the definition of a recognized reference under the cursor. After `JOIN ` or `ON `, autocomplete can suggest declared foreign key relationships, including aliases and composite keys.
+
+## Query parameters
+
+Write `:name` in a value position and press **Ctrl+Enter** (**⌘+Enter** on macOS). The dialog shows one field per distinct name in the selection or current statement. Run one parameterized statement at a time. PostgreSQL receives positional bindings separately from the SQL, including for execution plans. Parameters cannot replace table or column names or be mixed with `$1` placeholders.
+
+```sql
+SELECT *
+FROM pedidos
+WHERE cliente_id = :cliente
+  AND data_pedido BETWEEN :inicio/*date=2026-12-01*/ AND :fim/*date=2026-12-31*/;
+```
+
+**Automatic** lets PostgreSQL infer a type from context. Choose Text, Number, Date or Boolean in the dialog, or add a comment after the first occurrence, such as `:cliente/*number=1024*/`, `:ativo/*boolean=false*/` or `:busca/*text*/`. Dates use ISO format in SQL. The dialog suggests dates for names such as `inicio` and `fim` and recognizes common casts like `::date`. Select **NULL** to distinguish a missing value from empty text.
+
+Save the SQL in the query library to keep its types and defaults. Defaults are part of the SQL and can appear in history, so keep secrets out of them. **Remember values for this session** stores form entries in memory for the same SQL and connection until disconnect or app exit. Uncheck it and run again to forget the values. Results and plans can still display supplied values.
 
 ## Productivity
 
@@ -170,7 +193,24 @@ Choose CSV, XLSX or JSON to export the original query result including rows beyo
 
 In an editable table tab choose **Import** to paste from Excel or load comma-separated UTF-8 CSV or the first XLSX sheet. Limits are 8 MiB and 200 changes per batch. Check headers, map fields and stage inserts. Review SQL before applying. The backend binds parameters and checks for concurrent changes.
 
+### Bulk import with COPY
+
+In the table actions, choose **Bulk import (COPY)** and select a local CSV, TSV or XLSX file. Check the preview, adjust the header setting and map or skip each field.
+
+- **CSV and TSV**. Check the detected encoding (UTF-8 or Windows-1252) and delimiter (comma, semicolon, tab or pipe). Unquoted empty fields represent `NULL` and quoted empty fields represent empty strings.
+- **XLSX**. Saci streams the first worksheet one row at a time and keeps the workbook's shared string dictionary in memory. It skips blank rows, treats missing cells as `NULL` and uses saved formula results. Errors in mapped cells reject the row and appear in the report with the original Excel row number. Progress is estimated from worksheet dimensions.
+
+Saci streams batches through `COPY FROM STDIN` in a new SQL tab without a total file size or 200-row limit. Each record can contain up to 32 MiB of field data before conversion and 16,384 fields. **Create temporary table** copies the mapped column types without the original constraints or data. Query it in that tab before closing the session.
+
+Saci commits valid rows at completion. Field count mismatches, data errors and immediate constraint violations appear in a TSV report with record numbers (including the header) and reasons. Save it before closing the dialog. Cancellation, malformed CSV or a failed transaction rolls back the entire load. PostgreSQL sequences may advance even on rolled-back attempts.
+
 ## Administration
+
+### Permissions
+
+Right-click a table in the explorer or press **Shift + F10** and choose **Permissions**. Select a role to inspect privilege sources and direct memberships. **Only with access** requires schema `USAGE` and at least one of the four listed operations, including column grants. The matrix shows privileges available without `SET ROLE`. It includes non-login roles and does not predict which rows RLS policies allow.
+
+To change a grant, membership or login, or create a role, review the preview and choose **Open in SQL editor**. Run the statement in the new tab and commit any open transaction before reopening the matrix. Role changes apply across the cluster.
 
 ### Saci Performance
 

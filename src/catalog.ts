@@ -1,7 +1,7 @@
 import { t } from "./i18n";
 export type Schema = { oid: number; name: string };
 export type Relation = { oid: number; schemaOid: number; name: string; kind: "r" | "p" | "f" | "v" | "m" };
-export type RelationTarget = { importRows?:boolean; filters?: {column:number;operator:"equals";value:string}[]; schema: string; name: string };
+export type RelationTarget = { bulkColumns?: Column[]; importRows?:boolean; filters?: {column:number;operator:"equals";value:string}[]; schema: string; name: string };
 export type Column = { number: number; name: string; dataType: string; notNull: boolean };
 export type CatalogRelation = Relation & { schema: string };
 export type ForeignKey = { name: string; fromOid: number; toOid: number; fromColumns: string[]; toColumns: string[] };

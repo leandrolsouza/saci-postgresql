@@ -18,7 +18,9 @@ pub(crate) async fn choose(
         .add_filter(ext, &[ext]);
     if save {
         dialog
-            .set_file_name(if ext == "sacischema" {
+            .set_file_name(if ext == "backup" {
+                "database.backup".into()
+            } else if ext == "sacischema" {
                 "schema.sacischema".into()
             } else {
                 format!("query.{ext}")

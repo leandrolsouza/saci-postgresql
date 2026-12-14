@@ -2,11 +2,14 @@
 
 mod admin;
 mod ai;
+mod backup;
+mod bulk;
 mod catalog;
 mod csv_export;
 mod database;
 mod i18n;
 mod object_details;
+mod parameters;
 mod performance;
 mod policy;
 mod profiles;
@@ -52,6 +55,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(database::Session::default())
+        .manage(bulk::Files::default())
+        .manage(backup::ArchiveSlot::default())
         .manage(ai::Jobs::default())
         .manage(updater::PendingUpdate::default())
         .setup(|app| {
@@ -66,6 +71,10 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             open_project_link,
+            backup::inspect_archive,
+            backup::release_archive,
+            backup::run_backup,
+            backup::backup_history,
             ai::ai_key,
             ai::ai_models,
             ai::ai_chat,
@@ -102,6 +111,10 @@ fn main() {
             csv_export::export_preview,
             csv_export::export_table,
             csv_export::import_rows,
+            bulk::bulk_preview,
+            bulk::bulk_report,
+            bulk::bulk_release,
+            database::bulk_import,
             profiles::list_profiles,
             profiles::save_profile,
             profiles::delete_profile,

@@ -16,7 +16,7 @@ pub(crate) fn quote_identifier(name: &str) -> String {
 type ClientSlot = Arc<Mutex<Option<(Arc<Client>, std::time::Instant)>>>;
 
 pub(crate) struct CatalogConnection {
-    config: Config,
+    pub(crate) config: Config,
     pub policy: crate::policy::Policy,
     pub slots: Option<Arc<tokio::sync::Semaphore>>,
     client: ClientSlot,

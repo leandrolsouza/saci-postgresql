@@ -1,3 +1,6 @@
+import { useQueryParameters } from "./QueryParameters";
+import { BulkImport } from "./BulkImport";
+import { parseParameters, type Field } from "./sqlParameters";
 import { defaults, environmentColor, environmentLabel, GridContext, useProtectionDialog, type GridWork } from "./protection";
 import { SchemaCompare } from "./schemaCompare/SchemaCompare";
 import { ArrowLeftRight, BookOpen, ChevronRight, Command as CommandIcon, Settings, ListFilter, Pin, Star } from "lucide-react";
@@ -261,6 +264,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     (item.profileId ? selectedKey === profileKey(item.profileId) :
       !item.connectionTarget || selectedKey === directKey(item.connectionTarget))),[library,selectedKey]);
   const gridWork = useRef(new Map<number, GridWork>());
+  const queryParameters = useQueryParameters();
   const { ask, dialog } = useProtectionDialog();
   const checking = useRef(false);
   const [checkingClose, setCheckingClose] = useState(false);
@@ -377,7 +381,12 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     setHistoryOpen(false);
   }
 
+  const [bulk, setBulk] = useState<{database: DatabaseConnection; relation: RelationTarget}>();
   function openRelation(database: DatabaseConnection, relation: RelationTarget) {
+    if (relation.bulkColumns) {
+      setBulk({ database, relation });
+      return;
+    }
     rememberObject(database.session.connectionId, relation);
     focusActiveTab.current = true;
     setWorkspace((current) => {
@@ -545,6 +554,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         if (session) tabIds.push(session.tabId);
       }
       await invoke("close_sessions", { tabIds });
+      queryParameters.forget(database.info.id);
       for (const sessions of querySessions.current.values()) sessions.delete(database.key);
       for (const id of tabIds) sleeping.current.delete(id);
       const closedIds = new Set(tabIds);
@@ -620,11 +630,25 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
     const viewAtRun = editors.current.get(id);
     const original = viewAtRun?.state.doc;
     if (viewAtRun) clearDiagnostic(viewAtRun);
+    const parsed = parseParameters(sql);
+    if (parsed.multiple) {
+      setConnectionError(t("Select one statement at a time to use named parameters."));
+      return;
+    }
+    if (parsed.mixed) {
+      setConnectionError(t("Use named or positional parameters separately."));
+      return;
+    }
+    let values: Field[] | undefined;
     let confirmation: string | undefined;
     if (sql.trim()) {
       pendingTabs.current.set(id, { databaseKey: database.key });
       try {
-        const risks = await invoke<string[]>("inspect_sql", { ...database.session, sql });
+        if (parsed.fields.length) {
+          values = await queryParameters.prompt(database.info.id, sql, parsed.fields);
+          if (!values) return;
+        }
+        const risks = await invoke<string[]>("inspect_sql", { ...database.session, sql: parsed.sql });
         if (risks.length) {
           const target = database.info.target;
           const decision = await ask({
@@ -670,7 +694,9 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
         limits:tab.limits ?? gridLimits, progress:new Channel<QueryResult["progress"]>(progress=>{
           if(pendingTabs.current.get(id)===running) updateTab(id,{progress});
         }),
-        tabId: session.tabId, connectionId: session.connectionId, sql, started, confirmation, privateTab: privateTab(tab), explain: mode === "query" ? null : mode,
+        tabId: session.tabId, connectionId: session.connectionId, sql: parsed.sql,
+        ...(values && { template: sql, parameters: values.map(({ kind, value, nullable }) => ({ kind, value: nullable ? null : value })) }),
+        started, confirmation, privateTab: privateTab(tab), explain: mode === "query" ? null : mode,
       });
       if(response.plan && response.historyRecorded && !privateTab(tab)){
         const sample={sql,connection:session.connectionId,at:Date.now(),plan:response.plan};
@@ -678,7 +704,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
       }
       if (response.error && response.errorPosition && viewAtRun && viewAtRun.state.doc === original
         && viewAtRun.state.sliceDoc(start,start+sql.length) === sql) {
-        markError(viewAtRun,sql,start,response.errorPosition,response.error);
+        markError(viewAtRun,sql,start,parsed.originalPosition(response.errorPosition),response.error);
         updateTab(id,current=>current.expandedPane === "output" ? {expandedPane:undefined} : {});
       }
       updateOutput(id, mode, { planSql: response.plan ? sql : undefined, result: response, error: response.error ?? "", sessionId: session.tabId, scope: session }, finished);
@@ -1777,6 +1803,24 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
             </div>
           </footer>
         </main>
+        {bulk && <BulkImport relation={bulk.relation} label={connectionLabel(bulk.database)}
+          target={bulk.database.info.target} close={() => setBulk(undefined)}
+          run={async (sql, execute) => {
+            const {database} = bulk;
+            if (disconnectingKey.current || databasesByKey.get(database.key)?.session !== database.session)
+              throw new Error(t("Disconnected"));
+            const id = workspace.nextId;
+            pendingTabs.current.set(id, {databaseKey: database.key});
+            setComparing(false);
+            setWorkspace(current => ({activeId:id, nextId:id+1,
+              tabs:[...current.tabs,newTab(id,tabConnection(database),undefined,sql)]}));
+            try {
+              const scope = await sessionForQuery(id, database);
+              const summary = await execute(scope);
+              updateTab(id, tab => ({transactions:new Map(tab.transactions).set(scope.tabId,"idle")}));
+              return summary;
+            } finally { pendingTabs.current.delete(id); }
+          }} />}
         {aiOpen&&<AiPanel key={aiSession} scope={selectedDatabase?.session} revision={selectedDatabase?.catalogRevision}
           name={selectedDatabase?connectionLabel(selectedDatabase):""} connection={aiKey} profile={selectedDatabase?.profileId}
           memory={chats.current} session={aiSession} privateTab={privateTab(activeTab)} draft={draftAi} prepare={prepareAi}
@@ -1785,6 +1829,7 @@ export function App({ savedWorkspace, loadError, desktopWindow, initialTheme }: 
           open={openAiQuery}
           save={sql=>libraryDialog(entry(sql,"Saci AI",activeTab.connection))}/>}
         {checkingClose && <div className="closing-shield" />}
+        {queryParameters.dialog}
         {dialog}
       </div>
       {menu?.tabId === activeTab.id && menu.kind === "tab" &&

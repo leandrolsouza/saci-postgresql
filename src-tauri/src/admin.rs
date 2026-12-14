@@ -129,10 +129,11 @@ async fn report(
         "indexes" => INDEXES.into(),
         "objects" => OBJECTS.into(),
         "dependencies" if oid.is_some() => DEPS.into(),
+        "permissions" if oid.is_some() => include_str!("permissions.sql").into(),
         _ => return Err(tr("Invalid report.", "Relatório inválido.").into()),
     };
     let sql = format!("SELECT row_to_json(report) FROM ({sql}) report");
-    let rows = if section == "dependencies" {
+    let rows = if matches!(section, "dependencies" | "permissions") {
         catalog_query(c, &sql, &[&oid]).await?
     } else {
         catalog_query(c, &sql, &[]).await?
@@ -211,6 +212,59 @@ pub async fn admin_signal(
 mod tests {
     use super::*;
     use crate::database::{open_client, qa_config};
+
+    #[tokio::test]
+    #[ignore = "requires disposable saci_qa"]
+    async fn permission_sources() {
+        let client = open_client(&qa_config()).await.unwrap();
+        client
+            .batch_execute(
+                "BEGIN;
+            CREATE ROLE saci_group;
+            CREATE ROLE saci_reader LOGIN IN ROLE saci_group;
+            CREATE ROLE saci_blocked NOINHERIT IN ROLE saci_group;
+            CREATE SCHEMA saci_acl;
+            CREATE TABLE saci_acl.items(id int, note text);
+            GRANT USAGE ON SCHEMA saci_acl TO saci_group;
+            GRANT SELECT ON saci_acl.items TO saci_group;
+            GRANT UPDATE(id) ON saci_acl.items TO saci_reader;
+            GRANT INSERT ON saci_acl.items TO PUBLIC;",
+            )
+            .await
+            .unwrap();
+        let sql = format!(
+            "SELECT row_to_json(p) FROM ({}) p WHERE name=$2",
+            include_str!("permissions.sql")
+        );
+        let oid: u32 = client
+            .query_one("SELECT 'saci_acl.items'::regclass::oid", &[])
+            .await
+            .unwrap()
+            .get(0);
+        let reader: Value = client
+            .query_one(&sql, &[&oid, &"saci_reader"])
+            .await
+            .unwrap()
+            .get(0);
+        assert!(reader["effective"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "USAGE"));
+        assert_eq!(reader["partial"][0], "UPDATE");
+        assert!(reader["grants"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!({"privilege":"SELECT","source":"saci_group"})));
+        let blocked: Value = client
+            .query_one(&sql, &[&oid, &"saci_blocked"])
+            .await
+            .unwrap()
+            .get(0);
+        assert_eq!(blocked["effective"], serde_json::json!(["INSERT"]));
+        assert!(blocked["grants"][0]["source"].is_null());
+        client.batch_execute("ROLLBACK").await.unwrap();
+    }
 
     #[tokio::test]
     #[ignore = "requires disposable saci_qa without pg_stat_statements"]

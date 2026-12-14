@@ -306,6 +306,16 @@ fn invalid() -> io::Error {
 fn records(
     input: impl io::Read,
     separator: u8,
+    emit: impl FnMut(Record) -> io::Result<()>,
+) -> io::Result<()> {
+    read_records(input, separator, false, None, emit)
+}
+
+pub(crate) fn read_records(
+    input: impl io::Read,
+    separator: u8,
+    windows: bool,
+    limits: Option<(usize, usize)>,
     mut emit: impl FnMut(Record) -> io::Result<()>,
 ) -> io::Result<()> {
     use io::BufRead;
@@ -316,7 +326,11 @@ fn records(
     }
     let mut bytes = reader.bytes().peekable();
     let mut row = Vec::new();
+    let mut size = 0;
     while !row.is_empty() || bytes.peek().is_some() {
+        if limits.is_some_and(|(_, columns)| row.len() >= columns) {
+            return Err(io::Error::other("Colunas demais no CSV."));
+        }
         let quoted = matches!(bytes.peek(), Some(Ok(b'"')));
         let mut value = Vec::new();
         if quoted {
@@ -329,6 +343,10 @@ fn records(
                     }
                     bytes.next();
                 }
+                size += 1;
+                if limits.is_some_and(|(max, _)| size > max) {
+                    return Err(io::Error::other("Registro CSV muito grande."));
+                }
                 value.push(b);
             }
         } else {
@@ -337,13 +355,24 @@ fn records(
                 if b == b'"' {
                     return Err(invalid());
                 }
+                size += 1;
+                if limits.is_some_and(|(max, _)| size > max) {
+                    return Err(io::Error::other("Registro CSV muito grande."));
+                }
                 value.push(b);
             }
         }
         row.push(if !quoted && value.is_empty() {
             None
         } else {
-            Some(String::from_utf8(value).map_err(|_| invalid())?)
+            Some(if windows {
+                encoding_rs::WINDOWS_1252
+                    .decode_without_bom_handling(&value)
+                    .0
+                    .into_owned()
+            } else {
+                String::from_utf8(value).map_err(|_| invalid())?
+            })
         });
         match bytes.next().transpose()? {
             Some(b) if b == separator => continue,
@@ -356,6 +385,7 @@ fn records(
             _ => return Err(invalid()),
         }
         emit(std::mem::take(&mut row))?;
+        size = 0;
     }
     Ok(())
 }
