@@ -106,6 +106,10 @@ In the results, **Saci AI** can explain differences, assess risk, identify poten
 
 ## Explorer and SQL editor
 
+Right-click a regular or partitioned table and choose **Edit structure**. Edit columns, types, defaults, and table or column comments. Add or remove primary and foreign keys, UNIQUE and CHECK constraints, indexes, and triggers. For composite keys, select columns in order. New triggers call an existing function once per row.
+
+Choose **Review changes** to inspect the SQL and target database. **Back** keeps the draft. **Apply changes** runs the statements in a separate transaction and refreshes the catalog. Dropping a column deletes its data and can remove dependent indexes and constraints.
+
 **Explorer** lists connected databases and highlights the selected one. Click a database name or use **Tab connection** to select it. The header lets you filter tables and views, collapse all connections or refresh the catalog. Expand a schema to see tables and views, including materialized views. Expand an object to see columns, types and key indicators. Hover over a column for its full type, nullability and default.
 
 Hover over a table or focus it with the keyboard to reveal its actions. Star a table or view to pin it to the connection. Favorites are saved in the workspace for non-private saved profiles. Other favorites and the six most recently opened objects are kept for the current connection only.

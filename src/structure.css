@@ -1,0 +1,319 @@
+.cell-dialog.structure-editor {
+  width: min(1080px, calc(100vw - 36px));
+  padding: 0;
+  font-size: 13px;
+  overflow: hidden;
+  box-shadow: 0 16px 60px var(--dialog-shadow);
+}
+.structure-editor[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: min(92dvh, calc(100dvh - 28px));
+}
+.structure-editor > * {
+  flex: none;
+  min-width: 0;
+}
+.structure-editor .cell-dialog-header {
+  align-items: center;
+  padding: 16px 20px;
+  gap: 12px;
+}
+.structure-editor .cell-dialog-header div {
+  flex: 1;
+  min-width: 0;
+}
+.structure-editor .cell-dialog-header p {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.structure-symbol {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  background: var(--selected);
+  color: var(--accent);
+  border-radius: 9px;
+}
+.structure-editor :is(nav, footer, .structure-row),
+.structure-tab {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.structure-editor nav {
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  gap: 20px;
+}
+.structure-tab {
+  white-space: nowrap;
+  padding: 10px 3px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  outline-offset: -3px;
+}
+.structure-tab small {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-raised);
+  font-variant-numeric: tabular-nums;
+}
+.structure-tab:hover,
+.structure-tab[aria-pressed="true"] {
+  color: var(--accent);
+}
+.structure-tab[aria-pressed="true"] {
+  border-color: currentColor;
+}
+.structure-tab[aria-pressed="true"] small {
+  background: var(--selected);
+}
+.structure-editor footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding: 12px 20px;
+  background: var(--surface);
+}
+.structure-editor footer .button {
+  min-height: 34px;
+  font-size: 13px;
+  gap: 6px;
+  padding: 6px 12px;
+}
+.structure-editor .structure-add {
+  margin-right: auto;
+}
+.structure-editor .structure-scroll {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  margin: 0 20px 16px;
+  scroll-padding-top: 38px;
+}
+.structure-content {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.structure-scroll:has(table) {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.structure-scroll:not(:has(table)) {
+  margin-top: 14px;
+}
+.structure-empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 48px 0;
+}
+.structure-grid {
+  width: 100%;
+  min-width: 638px;
+  table-layout: fixed;
+  border-spacing: 0;
+  text-align: left;
+}
+.structure-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 8px 10px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: inset 0 -1px var(--line);
+}
+.structure-grid tr > :is(:first-child, :nth-child(5), :last-child) {
+  text-align: center;
+  padding-inline: 2px;
+}
+.structure-grid tbody th {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.structure-grid tbody tr:not(:last-child) > * {
+  border-bottom: 1px solid var(--line);
+}
+.structure-grid td {
+  padding: 4px;
+}
+.structure-grid tbody tr:hover {
+  background: var(--surface);
+}
+.structure-grid tbody tr:focus-within {
+  background: var(--selected);
+}
+.structure-grid tr[data-changed="true"] th {
+  box-shadow: inset 3px 0 var(--accent);
+  color: var(--accent);
+}
+.structure-grid tr[data-removed="true"] {
+  background: var(--danger-bg);
+}
+.structure-grid tr[data-removed="true"] :is(input, textarea) {
+  text-decoration: line-through;
+  color: var(--danger);
+}
+.structure-grid .icon-button:hover {
+  color: var(--danger);
+}
+.structure-grid input[type="checkbox"] {
+  accent-color: var(--primary);
+  width: 14px;
+  height: 14px;
+  vertical-align: middle;
+}
+.structure-card {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.structure-card[data-removed="true"] {
+  border-color: var(--danger);
+}
+.structure-card[data-removed="true"] :is(b, code, input) {
+  text-decoration: line-through;
+}
+.structure-editor :is([role="alert"], strong) {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.structure-row {
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+.structure-row b {
+  flex: 1;
+}
+.structure-editor label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.structure-card label:not(:has([type="checkbox"])) {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 135px;
+  min-width: 0;
+}
+.structure-editor :is(input:not([type="checkbox"]), select, textarea) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-control);
+  color: var(--text);
+  background: var(--paper);
+  border-radius: 5px;
+  padding: 7px;
+  font: inherit;
+}
+.structure-editor textarea {
+  resize: vertical;
+  display: block;
+}
+
+.structure-editor .cell-value {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 20px 16px;
+  white-space: pre-wrap;
+  overflow: auto;
+  user-select: text;
+}
+.structure-editor .structure-row > select {
+  width: auto;
+}
+.structure-editor code {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+}
+.structure-editor .structure-comment {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 20px;
+  white-space: nowrap;
+}
+.structure-comment textarea {
+  flex: 1;
+  max-height: 12dvh;
+}
+.structure-editor .structure-grid :is(input:not([type="checkbox"]), textarea) {
+  padding: 6px;
+  border-color: transparent;
+  background: transparent;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.structure-editor .structure-grid textarea {
+  resize: none;
+  max-height: 120px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.structure-editor .structure-grid textarea:focus {
+  white-space: pre-wrap;
+  overflow: auto;
+  field-sizing: content;
+  min-height: 32px;
+  resize: vertical;
+}
+.structure-grid td:nth-child(2) input {
+  font-weight: 500;
+}
+.structure-editor .structure-grid .editable-select input {
+  color: var(--sql-type);
+}
+.structure-editor .structure-grid td:nth-child(4) textarea {
+  font-family: var(--mono);
+  color: var(--sql-number);
+}
+.structure-editor .structure-grid :is(input:not([type="checkbox"]), textarea):is(:hover, :focus):enabled {
+  background: var(--paper);
+  border-color: var(--border-control);
+}
+.structure-editor > :is(p, strong, label:not(.structure-comment)) {
+  margin: 0 20px 12px;
+  max-height: 12dvh;
+  overflow: auto;
+}
+.structure-editor > label:not(.structure-comment) input {
+  display: block;
+  margin-top: 4px;
+}
+@media (max-width: 850px) {
+  .structure-editor nav {
+    gap: 12px;
+  }
+  .structure-tab {
+    gap: 5px;
+    font-size: 12px;
+  }
+  .structure-tab svg {
+    display: none;
+  }
+  .structure-editor .structure-grid :is(input:not([type="checkbox"]), textarea) {
+    font-size: 12px;
+  }
+  .structure-grid thead th {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+}

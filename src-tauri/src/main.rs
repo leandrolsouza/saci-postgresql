@@ -14,6 +14,7 @@ mod query_history;
 mod relation_data;
 mod schema_compare;
 mod storage;
+mod structure;
 mod tools;
 mod workspace;
 
@@ -116,6 +117,8 @@ fn main() {
             catalog::search_columns,
             catalog::completion_catalog,
             object_details::relation_details,
+            structure::table_structure,
+            structure::apply_table_structure,
             object_details::relation_foreign_keys,
             relation_data::read_relation_page,
             relation_data::apply_relation_changes,

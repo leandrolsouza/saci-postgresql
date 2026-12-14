@@ -765,6 +765,10 @@ async fn save_changes(
         )
         .into()),
     }
+    commit_changes(tx).await
+}
+
+pub(crate) async fn commit_changes(tx: Transaction<'_>) -> Result<ApplyOutcome, String> {
     match tokio::time::timeout(Duration::from_secs(12), tx.commit()).await {
         Ok(Ok(())) => Ok(ApplyOutcome::Applied),
         Ok(Err(error))

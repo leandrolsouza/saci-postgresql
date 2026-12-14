@@ -1,0 +1,63 @@
+.editable-select {
+  display: block;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.editable-select > input {
+  width: 100%;
+}
+.editable-select > input:has(+ svg) {
+  padding-right: 25px !important;
+}
+.editable-select > svg {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.editable-select:has(input:disabled) > svg {
+  display: none;
+}
+.editable-options {
+  position: fixed;
+  z-index: 1000;
+  width: max-content;
+  max-width: min(520px, calc(100vw - 8px));
+  max-height: 244px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  box-shadow: 0 6px 22px var(--dialog-shadow);
+  background: var(--paper);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.editable-options [role="option"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 9px;
+  border-radius: 4px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.editable-options [role="option"] svg {
+  flex: none;
+}
+.editable-options [aria-selected="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+.editable-options [data-active="true"] {
+  background: var(--selected);
+}
+.editable-options [role="option"]:hover {
+  background: var(--hover);
+}

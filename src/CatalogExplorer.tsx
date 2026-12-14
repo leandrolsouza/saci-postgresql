@@ -204,7 +204,8 @@ function Shortcuts({ items, favorites = false }: { items: RelationTarget[]; favo
   </details>;
 }
 
-export function CatalogExplorer({ scope, revision, onOpenRelation, onShowRelation, ...objects }: ExplorerObjects & {
+export function CatalogExplorer({ scope, revision, onRefresh, onOpenRelation, onShowRelation, ...objects }: ExplorerObjects & {
+  onRefresh?: () => void;
   scope: CatalogScope;
   revision: number;
   onOpenRelation?: (target: RelationTarget) => void;
@@ -214,7 +215,7 @@ export function CatalogExplorer({ scope, revision, onOpenRelation, onShowRelatio
   return (
     <div className="catalog">
       <Objects.Provider value={objects}>
-      {menu&&<TableActions scope={scope} relation={menu} open={onOpenRelation} details={onShowRelation} close={()=>setMenu(undefined)}/>}
+      {menu&&<TableActions key={scope.connectionId + ":" + scope.tabId} scope={scope} relation={menu} refresh={onRefresh} open={onOpenRelation} details={onShowRelation} close={()=>setMenu(undefined)}/>}
       <MenuContext.Provider value={setMenu}>
       <ScopeContext.Provider value={scope}>
         <OpenRelationContext.Provider value={onOpenRelation}>

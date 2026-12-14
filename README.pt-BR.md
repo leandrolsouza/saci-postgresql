@@ -106,6 +106,10 @@ Nos resultados, **Saci AI** explica diferenças, avalia riscos, sugere renomeaç
 
 ## Explorador e editor SQL
 
+Clique com o botão direito em uma tabela comum ou particionada e escolha **Editar estrutura**. Altere colunas, tipos, valores padrão e comentários da tabela ou das colunas. Crie ou remova chaves primárias e estrangeiras, restrições de unicidade e CHECK, índices e triggers. Para chaves compostas, marque as colunas na ordem desejada. Os novos triggers usam uma função existente e executam uma vez por linha.
+
+Em **Revisar alterações**, confira o SQL e o banco de destino. **Voltar** preserva o rascunho. **Aplicar alterações** executa o conjunto em uma transação separada e atualiza o catálogo. A remoção de uma coluna também apaga seus dados e pode remover índices e restrições dependentes.
+
 O **Explorador** na lateral mostra os bancos conectados e destaca o banco selecionado. Clique no nome de um banco para selecioná-lo ou use o seletor **Conexão da aba** na barra superior. Recolha ou expanda a árvore pela seta ao lado do nome. Expanda um schema para ver tabelas e views, incluindo views materializadas, e expanda um objeto para ver os nomes e tipos de suas colunas. Após criar ou alterar objetos, use **Atualizar explorador** no menu da conexão. O catálogo usa uma sessão separada e mostra objetos após o commit. Tabelas temporárias continuam disponíveis pelo editor na sessão em que foram criadas.
 
 Dê um duplo clique em uma tabela ou view no **Explorador** para abrir seus dados em uma aba da conexão de origem. Pelo teclado, use **Enter** para abrir os dados ou **Espaço** para expandir as colunas. Use **Página anterior**, **Próxima página** e **Linhas por página** para navegar. O cabeçalho de cada coluna oferece ordenação e filtro. Para buscar pelo valor exibido, abra a célula e escolha **Filtrar por este valor**. Os filtros ativos se combinam e são aplicados no PostgreSQL antes da paginação. Clique em um filtro ativo para removê-lo. O workspace restaura a origem das abas de dados. Página, filtros e ordenação valem durante a sessão do aplicativo.

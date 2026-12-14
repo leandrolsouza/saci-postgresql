@@ -3,6 +3,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { ArrowDownLeft, ArrowUpRight, Boxes, ChevronRight, Copy, Download, FileCode2, Table2, Upload, X, Undo2 } from "lucide-react";
 import { relationTypes } from "./catalog";
 import { report } from "./Admin";
+import { StructureEditor } from "./StructureEditor";
 import { ident, qualified } from "./gridTools";
 import { t } from "./i18n";
 import type { CatalogRelation, CatalogScope, RelationDetails, RelationTarget, ForeignKey } from "./catalog";
@@ -92,7 +93,9 @@ export function TableActions({
   close,
   open,
   details,
+  refresh,
 }: {
+  refresh?: () => void;
   scope: CatalogScope;
   relation: CatalogRelation;
   close: () => void;
@@ -100,6 +103,7 @@ export function TableActions({
   details?: (r: CatalogRelation) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [editing, setEditing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const [node, setNode] = useState<Node>(relation),
     [links, setLinks] = useState<Link[]>(),
@@ -186,6 +190,7 @@ export function TableActions({
       });
   const incoming = edges(false);
   const outgoing = edges(true);
+  if (editing) return <StructureEditor scope={scope} oid={node.oid} close={close} refresh={refresh} />;
   return (
     <dialog
       ref={dialog}
@@ -231,6 +236,10 @@ export function TableActions({
         >
           <FileCode2 size={15} />{t("Details and DDL")}
         </button>
+        {info && ["r", "p"].includes(info.kind) && !node.schema.startsWith("pg_") && node.schema !== "information_schema" &&
+          <button className="button button-secondary" disabled={saving} onClick={() => setEditing(true)}>
+            <Table2 size={15} />{t("Edit structure")}
+          </button>}
         <button className="button button-secondary" title={t("Import CSV / XLSX")} aria-label={t("Import CSV / XLSX")}
           disabled={saving || !open || !info || !["r", "p"].includes(info.kind)}
           onClick={() => {

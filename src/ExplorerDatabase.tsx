@@ -105,7 +105,7 @@ export function ExplorerDatabase({ compareSchema, revision, current, recent, fav
             const rest = items.filter(entry => entry.schema !== item.schema || entry.name !== item.name);
             return rest.length === items.length ? [...items, item] : rest;
           })}
-          onOpenRelation={onOpenRelation} onShowRelation={onShowRelation} />}
+          onRefresh={onRefresh} onOpenRelation={onOpenRelation} onShowRelation={onShowRelation} />}
         {expanded && <Administration scope={scope} label={endpoint+"/"+target.database} database={target.database} onOpen={onOpenRelation} onQuery={onNewQuery}/>}
       </div>
     </div>

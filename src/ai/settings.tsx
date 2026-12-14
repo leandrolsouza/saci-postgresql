@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { language } from "../i18n";
+import { EditableSelect } from "../EditableSelect";
 
 export const l = (en: string, pt: string) => (language() === "en" ? en : pt);
 const bedrockUrl = (region: string) => "https://bedrock-runtime." + region + ".amazonaws.com";
@@ -274,23 +275,19 @@ export function AiSettings({ connection }: { connection?: AiConnection }) {
           <>
             <label>
               {l("AWS region", "Região AWS")}
-              <input
-                list="ai-aws-regions"
+              <EditableSelect
+                label={l("AWS region", "Região AWS")}
+                options={bedrockRegions}
                 readOnly={!!existing}
                 value={region}
-                onChange={(e) => {
-                  set({ ...draft, url: bedrockUrl(e.target.value.trim().toLowerCase()), model: "" });
+                onChange={(value) => {
+                  set({ ...draft, url: bedrockUrl(value.trim().toLowerCase()), model: "" });
                   allowCloud(undefined);
                   list([]);
                   note("");
                 }}
               />
             </label>
-            <datalist id="ai-aws-regions">
-              {bedrockRegions.map((r) => (
-                <option key={r} value={r} />
-              ))}
-            </datalist>
             <small>
               {l(
                 "Use a Bedrock API key for this region. Choose a Converse model or enter its model or inference profile ID manually.",
@@ -323,13 +320,9 @@ export function AiSettings({ connection }: { connection?: AiConnection }) {
         </label>
         <label>
           {l("Model", "Modelo")}
-          <input list="ai-models" value={draft.model} onChange={(e) => set({ ...draft, model: e.target.value })} />
+          <EditableSelect label={l("Model", "Modelo")} options={models} value={draft.model}
+            onChange={(model) => set({ ...draft, model })} />
         </label>
-        <datalist id="ai-models">
-          {models.map((id) => (
-            <option key={id} value={id} />
-          ))}
-        </datalist>
         {external && (connection ? (
           <div className="ai-cloud-card ai-cloud-consent">
             {cloudAlreadyEnabled ? (
