@@ -1,5 +1,10 @@
 {
+  "build": {
+    "beforeDevCommand": "npm run prepare:pg && npm run dev",
+    "beforeBuildCommand": "npm run prepare:pg && npm run build"
+  },
   "bundle": {
+    "resources": ["pg-tools/"],
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],

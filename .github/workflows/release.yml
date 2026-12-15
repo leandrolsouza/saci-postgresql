@@ -35,6 +35,17 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build
+      - name: Verify packaged PostgreSQL clients
+        run: |
+          $installer = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          7z x $installer.FullName -otarget/verify-installer 'pg-tools/*' -y
+          if ($LASTEXITCODE) { throw "Cannot extract installer" }
+          foreach ($file in Get-ChildItem src-tauri/pg-tools -File) {
+            $installed = Get-FileHash "target/verify-installer/pg-tools/$($file.Name)"
+            if ($installed.Hash -ne (Get-FileHash $file.FullName).Hash) {
+              throw "Installer mismatch for $($file.Name)"
+            }
+          }
       - name: Prepare updater manifest
         run: |
           $files = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)

@@ -4,6 +4,8 @@ test-results/
 playwright-report/
 target/
 src-tauri/gen/
+src-tauri/pg-tools/*
+!src-tauri/pg-tools/README.md
 *.local
 .env
 .env.*

@@ -83,7 +83,7 @@ O arquivo local `connection-profiles.json` guarda os dados da conexão. O Saci g
 
 ## Backup e restauração
 
-Instale os utilitários do PostgreSQL compatíveis com o servidor e inclua a pasta deles no `PATH` ou defina `SACI_PG_BIN` com o caminho absoluto antes de abrir o Saci. Para TLS, use ferramentas com suporte a `sslrootcert=system` e uma autoridade certificadora confiável no sistema. O Saci exige a verificação do nome do servidor.
+O instalador do Windows x64 inclui `pg_dump` e `pg_restore` do PostgreSQL 19.0. Não é preciso instalar o PostgreSQL nem alterar o `PATH`. No Linux e no macOS, instale os utilitários compatíveis com o servidor e inclua a pasta deles no `PATH`. Em qualquer plataforma, para usar outra versão, defina `SACI_PG_BIN` com o caminho absoluto da pasta que contém os dois utilitários antes de abrir o Saci. Para TLS, use ferramentas com suporte a `sslrootcert=system` e uma autoridade certificadora confiável no sistema. O Saci exige a verificação do nome do servidor.
 
 Clique com o botão direito em um banco conectado. **Backup rápido** pede o destino e cria um arquivo completo `.backup` no formato personalizado com compressão 6. Em **Backup e restauração**, escolha estrutura, dados ou ambos, filtre por schemas ou tabelas e ajuste a compressão de 0 (desativada) a 9. Os arquivos ficam sem criptografia. Acompanhe o tempo e as mensagens da ferramenta. As últimas 200 operações seguem as configurações de retenção, limpeza e privacidade do histórico SQL.
 

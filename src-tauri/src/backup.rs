@@ -10,7 +10,7 @@ use std::{
     collections::HashSet,
     fs::File,
     io::{BufRead, BufReader, Seek, Write},
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
     time::{Duration, Instant},
@@ -78,13 +78,22 @@ fn io_error(e: std::io::Error) -> String {
     e.to_string()
 }
 
-fn command(tool: &str) -> Command {
-    let program = std::env::var_os("SACI_PG_BIN")
-        .map(std::path::PathBuf::from)
+fn program(tool: &str, override_dir: Option<&Path>, bundled: Option<&Path>) -> PathBuf {
+    override_dir
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(tool))
-        .unwrap_or_else(|| tool.into());
-    let mut cmd = Command::new(program);
+        .or(bundled)
+        .map_or_else(|| tool.into(), |dir| dir.join(tool))
+}
+
+fn command(tool: &str) -> Command {
+    let override_dir = std::env::var_os("SACI_PG_BIN").map(PathBuf::from);
+    #[cfg(windows)]
+    let bundled = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("pg-tools")));
+    #[cfg(not(windows))]
+    let bundled: Option<PathBuf> = None;
+    let mut cmd = Command::new(program(tool, override_dir.as_deref(), bundled.as_deref()));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -103,13 +112,17 @@ fn command(tool: &str) -> Command {
 }
 
 fn missing(tool: &str, e: std::io::Error) -> String {
-    format!(
-        "{tool}: {} ({e})",
-        tr(
-            "Check the PostgreSQL tools in PATH or SACI_PG_BIN.",
-            "Verifique as ferramentas do PostgreSQL no PATH ou em SACI_PG_BIN."
-        )
-    )
+    #[cfg(windows)]
+    let hint = tr(
+        "Repair the Saci installation or check SACI_PG_BIN.",
+        "Repare a instalação do Saci ou confira SACI_PG_BIN.",
+    );
+    #[cfg(not(windows))]
+    let hint = tr(
+        "Check the PostgreSQL tools in PATH or SACI_PG_BIN.",
+        "Verifique as ferramentas do PostgreSQL no PATH ou em SACI_PG_BIN.",
+    );
+    format!("{tool}: {hint} ({e})")
 }
 
 fn connect(cmd: &mut Command, c: &Config) -> Result<(), String> {
@@ -437,6 +450,24 @@ pub async fn run_backup(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn absolute_override_precedes_bundled_clients_then_path() {
+        let custom = std::env::temp_dir();
+        let bundle = custom.join("pg-tools");
+        for tool in ["pg_dump", "pg_restore"] {
+            assert_eq!(
+                program(tool, Some(&custom), Some(&bundle)),
+                custom.join(tool)
+            );
+            assert_eq!(
+                program(tool, Some(Path::new(".")), Some(&bundle)),
+                bundle.join(tool)
+            );
+            assert_eq!(program(tool, None, Some(&bundle)), bundle.join(tool));
+            assert_eq!(program(tool, None, None), Path::new(tool));
+        }
+    }
 
     #[test]
     fn filters_are_literal_and_cannot_silently_override_each_other() {
