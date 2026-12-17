@@ -83,7 +83,7 @@ Saci stores connection settings in `connection-profiles.json` and passwords in W
 
 ## Backup and restore
 
-The Windows x64 installer includes PostgreSQL 19.0 `pg_dump` and `pg_restore`. No PostgreSQL installation or PATH changes are required. On Linux and macOS, install compatible client tools on `PATH`. On any platform, you can override the default by setting `SACI_PG_BIN` to the absolute directory containing both tools before launching Saci. For TLS, use tools supporting `sslrootcert=system` and trust the server CA on the system. Saci requests full hostname verification.
+The Windows x64 installer includes PostgreSQL 19.0 `pg_dump` and `pg_restore`. No PostgreSQL installation or PATH changes are required. On Linux and macOS, install compatible client tools on `PATH`. On any platform, you can override the default by setting `SACI_PG_BIN` to the absolute directory containing both tools before launching Saci. For TLS connections to Amazon RDS hosts under `rds.amazonaws.com`, backup and restore use the bundled AWS roots alongside system roots. Other TLS hosts require client tools supporting `sslrootcert=system`. Saci verifies the server name in both cases.
 
 Right-click a connected database. **Quick backup** asks for a destination and writes a complete custom-format `.backup` archive at compression level 6. **Backup and restore** lets you choose structure, data or both, filter by schemas or tables and set compression from 0 (off) to 9. Files are unencrypted. Progress shows elapsed time and utility messages. The last 200 operations share SQL history retention, clearing and privacy settings.
 

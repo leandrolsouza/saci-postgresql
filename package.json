@@ -1,7 +1,7 @@
 {
   "name": "saci-postgresql",
   "private": true,
-  "version": "0.9.1",
+  "version": "0.9.2",
   "type": "module",
   "scripts": {
     "prepare:pg": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-pg.ps1",

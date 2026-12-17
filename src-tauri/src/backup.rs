@@ -1,10 +1,11 @@
 use crate::{
     catalog::{quote_identifier, CatalogScope},
-    database::Session,
+    database::{amazon_rds_roots, Session},
     i18n::tr,
     query_history::{self, HistoryConnection},
     storage, tools,
 };
+use base64::prelude::{Engine as _, BASE64_STANDARD};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -125,7 +126,24 @@ fn missing(tool: &str, e: std::io::Error) -> String {
     format!("{tool}: {hint} ({e})")
 }
 
-fn connect(cmd: &mut Command, c: &Config) -> Result<(), String> {
+// libpq accepts one sslrootcert file, so keep the system roots alongside AWS's.
+fn root_bundle(aws: &[u8]) -> std::io::Result<tempfile::NamedTempFile> {
+    let mut file = tempfile::NamedTempFile::new()?;
+    let mut pem = aws.to_vec();
+    pem.push(b'\n');
+    for cert in rustls_native_certs::load_native_certs().certs {
+        pem.extend_from_slice(b"-----BEGIN CERTIFICATE-----\n");
+        for line in BASE64_STANDARD.encode(cert.as_ref()).as_bytes().chunks(64) {
+            pem.extend_from_slice(line);
+            pem.push(b'\n');
+        }
+        pem.extend_from_slice(b"-----END CERTIFICATE-----\n");
+    }
+    file.write_all(&pem)?;
+    Ok(file)
+}
+
+fn connect(cmd: &mut Command, c: &Config) -> Result<Option<tempfile::NamedTempFile>, String> {
     let [Host::Tcp(host)] = c.get_hosts() else {
         return Err(invalid());
     };
@@ -153,12 +171,17 @@ fn connect(cmd: &mut Command, c: &Config) -> Result<(), String> {
         cmd.env("PGOPTIONS", options);
     }
     if c.get_ssl_mode() == SslMode::Require {
-        cmd.env("PGSSLMODE", "verify-full")
-            .env("PGSSLROOTCERT", "system");
+        cmd.env("PGSSLMODE", "verify-full");
+        if let Some(aws) = amazon_rds_roots(host) {
+            let roots = root_bundle(aws).map_err(io_error)?;
+            cmd.env("PGSSLROOTCERT", roots.path());
+            return Ok(Some(roots));
+        }
+        cmd.env("PGSSLROOTCERT", "system");
     } else {
         cmd.env("PGSSLMODE", "disable");
     }
-    Ok(())
+    Ok(None)
 }
 
 fn toc(bytes: &[u8]) -> Vec<(u32, String)> {
@@ -349,7 +372,6 @@ pub async fn run_backup(
     let catalog = scope.resolve(&session).await?;
     let restore = matches!(operation, Operation::Restore { .. });
     let mut cmd = command(if restore { "pg_restore" } else { "pg_dump" });
-    connect(&mut cmd, &catalog.config)?;
     match mode {
         Mode::Structure => {
             cmd.arg("--schema-only");
@@ -414,8 +436,10 @@ pub async fn run_backup(
         None
     };
     let name = file.clone();
+    let record_history = !catalog.policy.private && catalog.policy.retention_days != Some(0);
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let _list = list;
+        let _roots = connect(&mut cmd, &catalog.config)?;
         if let Some(path) = path {
             storage::write_atomic(path.parent().ok_or_else(invalid)?, &name, |temp| {
                 cmd.stdout(temp.as_file().try_clone().map_err(io_error)?);
@@ -427,7 +451,7 @@ pub async fn run_backup(
     })
     .await
     .map_err(|e| e.to_string())?;
-    if !catalog.policy.private && catalog.policy.retention_days != Some(0) {
+    if record_history {
         let record = Record {
             connection,
             at: query_history::now_ms(),
@@ -499,6 +523,42 @@ mod tests {
     }
 
     #[test]
+    fn rds_clients_keep_the_root_bundle_only_for_the_operation() {
+        let host = "db.example.us-east-1.RDS.AMAZONAWS.COM.";
+        let mut config = Config::new();
+        config
+            .host(host)
+            .port(5432)
+            .user("user")
+            .dbname("db")
+            .ssl_mode(SslMode::Require);
+        for tool in ["pg_dump", "pg_restore"] {
+            let mut cmd = command(tool);
+            let file = connect(&mut cmd, &config).unwrap().unwrap();
+            let path = file.path().to_owned();
+            assert!(cmd
+                .get_envs()
+                .any(|(k, v)| k == "PGSSLROOTCERT" && v == Some(path.as_os_str())));
+            assert!(cmd
+                .get_envs()
+                .any(|(k, v)| k == "PGSSLMODE" && v == Some("verify-full".as_ref())));
+            let pem = std::fs::read(&path).unwrap();
+            assert!(pem.starts_with(amazon_rds_roots(host).unwrap()));
+            assert!(!native_tls::Certificate::stack_from_pem(&pem)
+                .unwrap()
+                .is_empty());
+            drop(file);
+            assert!(!path.exists());
+        }
+        config.ssl_mode(SslMode::Disable);
+        let mut cmd = command("pg_dump");
+        assert!(connect(&mut cmd, &config).unwrap().is_none());
+        assert!(cmd
+            .get_envs()
+            .any(|(k, v)| k == "PGSSLMODE" && v == Some("disable".as_ref())));
+    }
+
+    #[test]
     fn connection_is_literal_and_password_stays_out_of_arguments() {
         let mut config = Config::new();
         config
@@ -509,7 +569,10 @@ mod tests {
             .password("secret")
             .ssl_mode(SslMode::Require);
         let mut cmd = command("pg_restore");
-        connect(&mut cmd, &config).unwrap();
+        assert!(connect(&mut cmd, &config).unwrap().is_none());
+        assert!(cmd
+            .get_envs()
+            .any(|(k, v)| k == "PGSSLROOTCERT" && v == Some("system".as_ref())));
         assert!(cmd
             .get_args()
             .any(|arg| arg == "--dbname=dbname='x\\' host=other'"));

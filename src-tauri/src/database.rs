@@ -632,12 +632,8 @@ impl MakeTlsConnect<Socket> for PostgresTlsConnector {
 
     fn make_tls_connect(&mut self, domain: &str) -> Result<Self::TlsConnect, Self::Error> {
         let mut builder = native_tls::TlsConnector::builder();
-        if is_amazon_rds_domain(domain) {
-            // Root CAs from the AWS commercial-region bundle:
-            // https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
-            for root in
-                native_tls::Certificate::stack_from_pem(include_bytes!("amazon-rds-roots.pem"))?
-            {
+        if let Some(pem) = amazon_rds_roots(domain) {
+            for root in native_tls::Certificate::stack_from_pem(pem)? {
                 builder.add_root_certificate(root);
             }
         }
@@ -646,11 +642,13 @@ impl MakeTlsConnect<Socket> for PostgresTlsConnector {
     }
 }
 
-fn is_amazon_rds_domain(domain: &str) -> bool {
+// Root CAs from https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+pub(crate) fn amazon_rds_roots(domain: &str) -> Option<&'static [u8]> {
     domain
         .trim_end_matches('.')
         .to_ascii_lowercase()
         .ends_with(".rds.amazonaws.com")
+        .then_some(include_bytes!("amazon-rds-roots.pem"))
 }
 
 pub(crate) async fn open_client(config: &Config) -> Result<Client, String> {
@@ -1015,9 +1013,9 @@ mod integration {
     #[test]
     fn amazon_rds_tls_connector_loads_roots_only_for_aws_endpoints() {
         let domain = "database.id.us-east-1.RDS.AMAZONAWS.COM";
-        assert!(is_amazon_rds_domain(domain));
-        assert!(!is_amazon_rds_domain("rds.amazonaws.com.example.org"));
-        assert!(!is_amazon_rds_domain("not-rds.amazonaws.com"));
+        assert!(amazon_rds_roots(domain).is_some());
+        assert!(amazon_rds_roots("rds.amazonaws.com.example.org").is_none());
+        assert!(amazon_rds_roots("not-rds.amazonaws.com").is_none());
 
         let roots = native_tls::Certificate::stack_from_pem(include_bytes!("amazon-rds-roots.pem"))
             .unwrap();
